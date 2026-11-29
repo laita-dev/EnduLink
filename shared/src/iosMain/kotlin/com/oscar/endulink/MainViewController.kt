@@ -6,6 +6,7 @@ import com.oscar.endulink.platform.PhoneNotificationCenter
 import com.oscar.endulink.platform.showPlatformToast
 import com.oscar.endulink.ui.App
 import com.oscar.endulink.ui.EnduController
+import com.oscar.endulink.ui.EnduPalette
 import platform.UIKit.UIViewController
 
 fun MainViewController(): UIViewController = ComposeUIViewController(
@@ -43,4 +44,10 @@ fun onIosAppWillTerminate() {
 fun recordIosCrashLog(threadName: String, details: String) {
     BugReportManager.recordCrashLog(threadName, details)
 }
+
+fun onIosWifiPathChanged() {
+    com.oscar.endulink.bike.notifyIosWifiChanged()
+}
+
+fun currentAppAccentArgb(): Long = EnduPalette.accentArgb
 

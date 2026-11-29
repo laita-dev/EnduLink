@@ -30,12 +30,14 @@ class SettingsStoreTest {
         assertTrue(display.showTrackDirectionArrows)
         assertEquals(35, display.gpxOffTrackThresholdMeters)
         assertEquals(KeepScreenOnMode.OFF, display.keepScreenOnMode)
+        assertEquals(DEFAULT_APP_ACCENT_ARGB, display.accentColorArgb)
 
         assertEquals(1.0f, decoded.bikeMapConfig.tftHudFontScale)
         assertTrue(decoded.bikeMapConfig.showWaypointLabelsOnTft)
         assertEquals(35, decoded.bikeMapConfig.gpxOffTrackThresholdMeters)
         assertEquals(1.0f, decoded.bikeMapConfig.trackStrokeScale)
         assertTrue(decoded.bikeMapConfig.showTrackDirectionArrows)
+        assertTrue(decoded.bikeMapConfig.showWaypointsOnTft)
     }
 
     @Test
@@ -127,5 +129,55 @@ class SettingsStoreTest {
         assertEquals(HudButtonSlot.RIGHT, invalid.compassSlot)
         assertEquals(HudButtonSlot.RIGHT, invalid.zoomSlot)
         assertEquals(HudButtonSlot.RIGHT, invalid.gpsSide)
+    }
+
+    @Test
+    fun testAccentColorPersistenceNormalizationAndColorHelpers() {
+        // 1. JSON con color personalizado se conserva exactamente
+        val customJson = """
+            {
+              "lanTestingDefaultApplied": true,
+              "appDisplaySettings": {
+                "accentColorArgb": ${0xFFFF6B00L}
+              }
+            }
+        """.trimIndent()
+        val decodedCustom = SettingsStore.decodeSettings(customJson)
+        assertEquals(0xFFFF6B00L, decodedCustom.appDisplaySettings.accentColorArgb)
+
+        // 2. Valor 0 vuelve al azul EnduLink por defecto
+        assertEquals(DEFAULT_APP_ACCENT_ARGB, normalizeAccentArgb(0L))
+
+        // 3. Color semitransparente se normaliza a opaco
+        assertEquals(0xFF00C2FFL, normalizeAccentArgb(0x4000C2FFL))
+
+        // 4. Color demasiado oscuro eleva brillo mínimo para legibilidad en fondo oscuro
+        val liftedDark = normalizeAccentArgb(0xFF050505L)
+        val (_, _, liftedV) = argbToHsv(liftedDark)
+        assertTrue(liftedV >= 0.34f, "Se esperaba brillo mínimo >= 0.34, obtenido $liftedV")
+
+        // 5. Parseo y formato HEX
+        assertEquals(0xFF0A84FFL, parseHexRgb("#0A84FF"))
+        assertEquals(0xFF00C2FFL, parseHexRgb("00c2ff"))
+        assertEquals(null, parseHexRgb("#123"))
+        assertEquals(null, parseHexRgb("#ZZZZZZ"))
+        assertEquals(null, parseHexRgb(""))
+        assertEquals("#0A84FF", formatHexRgb(DEFAULT_APP_ACCENT_ARGB))
+        assertEquals("#00E676", formatHexRgb(0xFF00E676L))
+
+        // 6. Ida y vuelta HSV <-> ARGB y contraste automático en todos los presets
+        assertEquals(6, APP_ACCENT_PRESETS.size)
+        assertEquals(DEFAULT_APP_ACCENT_ARGB, APP_ACCENT_PRESETS.first().argb)
+        APP_ACCENT_PRESETS.forEach { preset ->
+            val (h, s, v) = argbToHsv(preset.argb)
+            val roundTrip = hsvToOpaqueArgb(h, s, v)
+            assertEquals(preset.argb, roundTrip, "Round-trip HSV falló para ${preset.label}")
+        }
+        assertFalse(isLightAccentColor(0xFF0A84FFL)) // Azul EnduLink -> texto blanco
+        assertTrue(isLightAccentColor(0xFF00C2FFL))  // Cian Rally -> texto oscuro
+        assertFalse(isLightAccentColor(0xFFFF6B00L)) // Naranja Trail -> texto blanco
+        assertTrue(isLightAccentColor(0xFF00E676L))  // Verde Volt -> texto oscuro
+        assertFalse(isLightAccentColor(0xFFFF3B30L)) // Rojo Racing -> texto blanco
+        assertFalse(isLightAccentColor(0xFFA855F7L)) // Morado -> texto blanco
     }
 }

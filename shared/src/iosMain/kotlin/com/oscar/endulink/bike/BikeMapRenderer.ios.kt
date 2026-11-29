@@ -122,7 +122,8 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
         groupActiveCount: Int,
         activeNotification: TftPhoneNotification?,
         gpxOffTrackTarget: GeoCoord?,
-        gpxOffTrackMeters: Double?
+        gpxOffTrackMeters: Double?,
+        destinationPin: GeoCoord?
     ): ByteArray? {
         return scene.renderRgba(
             width = width,
@@ -143,7 +144,8 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
             groupActiveCount = groupActiveCount,
             activeNotification = activeNotification,
             gpxOffTrackTarget = gpxOffTrackTarget,
-            gpxOffTrackMeters = gpxOffTrackMeters
+            gpxOffTrackMeters = gpxOffTrackMeters,
+            destinationPin = destinationPin
         )
     }
 
@@ -166,7 +168,8 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
         groupActiveCount: Int,
         activeNotification: TftPhoneNotification?,
         gpxOffTrackTarget: GeoCoord?,
-        gpxOffTrackMeters: Double?
+        gpxOffTrackMeters: Double?,
+        destinationPin: GeoCoord?
     ): IntArray? {
         return scene.renderBgraInts(
             width = width,
@@ -187,7 +190,8 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
             groupActiveCount = groupActiveCount,
             activeNotification = activeNotification,
             gpxOffTrackTarget = gpxOffTrackTarget,
-            gpxOffTrackMeters = gpxOffTrackMeters
+            gpxOffTrackMeters = gpxOffTrackMeters,
+            destinationPin = destinationPin
         )
     }
 
@@ -210,7 +214,8 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
         groupActiveCount: Int,
         activeNotification: TftPhoneNotification?,
         gpxOffTrackTarget: GeoCoord?,
-        gpxOffTrackMeters: Double?
+        gpxOffTrackMeters: Double?,
+        destinationPin: GeoCoord?
     ): ImageBitmap? {
         return scene.renderPreview(
             width = width,
@@ -231,7 +236,8 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
             groupActiveCount = groupActiveCount,
             activeNotification = activeNotification,
             gpxOffTrackTarget = gpxOffTrackTarget,
-            gpxOffTrackMeters = gpxOffTrackMeters
+            gpxOffTrackMeters = gpxOffTrackMeters,
+            destinationPin = destinationPin
         )
     }
 }

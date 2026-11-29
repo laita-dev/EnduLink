@@ -6,12 +6,16 @@ actual object BackgroundServiceController {
     @kotlin.concurrent.Volatile
     private var isServiceRunning = false
 
-    actual fun startKeepAlive() {
-        if (isServiceRunning) return
+    @kotlin.concurrent.Volatile
+    private var currentHighPower = true
+
+    actual fun startKeepAlive(highPower: Boolean) {
+        if (isServiceRunning && currentHighPower == highPower) return
         val ctx = AndroidBikeKeysStorage.appContext ?: return
         try {
-            BikeForegroundService.start(ctx)
+            BikeForegroundService.start(ctx, highPower = highPower)
             isServiceRunning = true
+            currentHighPower = highPower
         } catch (_: Exception) {}
     }
 
@@ -22,6 +26,7 @@ actual object BackgroundServiceController {
             BikeForegroundService.stop(ctx)
         } catch (_: Exception) {}
         isServiceRunning = false
+        currentHighPower = true
     }
 }
 

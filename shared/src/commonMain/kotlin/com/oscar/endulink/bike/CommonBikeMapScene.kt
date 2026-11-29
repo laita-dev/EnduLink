@@ -84,7 +84,7 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         isAntiAlias = true
     }
     private val routePaint = Paint().apply {
-        color = Color(255, 107, 0)
+        color = Color(10, 132, 255)
         style = PaintingStyle.Stroke
         strokeWidth = 10f
         strokeCap = StrokeCap.Round
@@ -111,7 +111,7 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         isAntiAlias = true
     }
     private val riderArrowPaint = Paint().apply {
-        color = Color(255, 107, 0)
+        color = Color(10, 132, 255)
         style = PaintingStyle.Fill
         isAntiAlias = true
     }
@@ -227,7 +227,8 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         groupActiveCount: Int = 0,
         activeNotification: TftPhoneNotification? = null,
         gpxOffTrackTarget: GeoCoord? = null,
-        gpxOffTrackMeters: Double? = null
+        gpxOffTrackMeters: Double? = null,
+        destinationPin: GeoCoord? = null
     ): ImageBitmap = lock.withLock {
         val bmp = ImageBitmap(width, height, ImageBitmapConfig.Argb8888)
         val canvas = Canvas(bmp)
@@ -251,7 +252,8 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
             groupActiveCount = groupActiveCount,
             activeNotification = activeNotification,
             gpxOffTrackTarget = gpxOffTrackTarget,
-            gpxOffTrackMeters = gpxOffTrackMeters
+            gpxOffTrackMeters = gpxOffTrackMeters,
+            destinationPin = destinationPin
         )
         return bmp
     }
@@ -275,7 +277,8 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         groupActiveCount: Int = 0,
         activeNotification: TftPhoneNotification? = null,
         gpxOffTrackTarget: GeoCoord? = null,
-        gpxOffTrackMeters: Double? = null
+        gpxOffTrackMeters: Double? = null,
+        destinationPin: GeoCoord? = null
     ): IntArray = lock.withLock {
         val cur = cachedBitmap
         val bmp = if (cur != null && cur.width == width && cur.height == height) {
@@ -311,7 +314,8 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
             groupActiveCount = groupActiveCount,
             activeNotification = activeNotification,
             gpxOffTrackTarget = gpxOffTrackTarget,
-            gpxOffTrackMeters = gpxOffTrackMeters
+            gpxOffTrackMeters = gpxOffTrackMeters,
+            destinationPin = destinationPin
         )
 
         bmp.readPixels(
@@ -343,7 +347,8 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         groupActiveCount: Int = 0,
         activeNotification: TftPhoneNotification? = null,
         gpxOffTrackTarget: GeoCoord? = null,
-        gpxOffTrackMeters: Double? = null
+        gpxOffTrackMeters: Double? = null,
+        destinationPin: GeoCoord? = null
     ): ByteArray = lock.withLock {
         val cur = cachedBitmap
         val bmp = if (cur != null && cur.width == width && cur.height == height) {
@@ -380,7 +385,8 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
             groupActiveCount = groupActiveCount,
             activeNotification = activeNotification,
             gpxOffTrackTarget = gpxOffTrackTarget,
-            gpxOffTrackMeters = gpxOffTrackMeters
+            gpxOffTrackMeters = gpxOffTrackMeters,
+            destinationPin = destinationPin
         )
 
         bmp.readPixels(
@@ -422,11 +428,15 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         groupActiveCount: Int,
         activeNotification: TftPhoneNotification?,
         gpxOffTrackTarget: GeoCoord?,
-        gpxOffTrackMeters: Double?
+        gpxOffTrackMeters: Double?,
+        destinationPin: GeoCoord?
     ) {
         val w = width
         val h = height
         val scale = (w / 592f).coerceIn(0.45f, 1.5f)
+        val accentColor = com.oscar.endulink.ui.EnduPalette.Accent
+        routePaint.color = accentColor
+        riderArrowPaint.color = accentColor
 
         // 1. Fondo oscuro base
         canvas.drawRect(0f, 0f, w, h, bgPaint)
@@ -576,75 +586,152 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
             canvas.drawCircle(Offset(tx, ty), 3.0f * scale, waypointPinPaint)
         }
 
-        // 4b. Paradas intermedias
-        for (stopCoord in intermediateStops) {
-            val (sx, sy) = geoToLocal(stopCoord)
-            if (sx in -w..w && sy in -h..h) {
+        canvas.restore()
+
+        val marginScreen = 44f * scale
+
+        // 4b. Paradas intermedias en espacio real de pantalla
+        intermediateStops.forEachIndexed { idx, stopCoord ->
+            val (sx, sy) = TftWaypointLayout.projectPoint(
+                coord = stopCoord,
+                mapCenter = center,
+                zoom = zoom,
+                tileSizePx = tileSizePx,
+                mapHeadingDeg = heading,
+                anchorX = anchorX,
+                anchorY = anchorY
+            )
+            if (sx in -marginScreen..(w + marginScreen) && sy in -marginScreen..(h + marginScreen)) {
                 waypointPinPaint.color = Color.Black
-                canvas.drawCircle(Offset(sx, sy), 10f * scale, waypointPinPaint)
+                canvas.drawCircle(Offset(sx, sy), 10.5f * scale, waypointPinPaint)
                 waypointPinPaint.color = Color(0, 212, 255)
-                canvas.drawCircle(Offset(sx, sy), 8f * scale, waypointPinPaint)
+                canvas.drawCircle(Offset(sx, sy), 8.2f * scale, waypointPinPaint)
                 waypointPinPaint.color = Color.White
-                canvas.drawCircle(Offset(sx, sy), 4f * scale, waypointPinPaint)
+                canvas.drawCircle(Offset(sx, sy), 4.2f * scale, waypointPinPaint)
+
+                val stopLbl = "P${idx + 1}"
+                val lblSize = 10f * scale * ts
+                val tw = TftVectorText.measureText(stopLbl, lblSize)
+                val padX = 5f * scale
+                val tagBottom = sy - 12f * scale
+                val tagTop = tagBottom - (14f * scale * ts)
+                val tagR = 4.5f * scale
+                canvas.drawRoundRect(sx - tw / 2f - padX, tagTop, sx + tw / 2f + padX, tagBottom, tagR, tagR, hudCardPaint)
+                groupStrokePaint.color = Color(0, 212, 255)
+                groupStrokePaint.strokeWidth = 1.2f * scale
+                canvas.drawRoundRect(sx - tw / 2f - padX, tagTop, sx + tw / 2f + padX, tagBottom, tagR, tagR, groupStrokePaint)
+                TftVectorText.drawText(
+                    canvas = canvas,
+                    text = stopLbl,
+                    x = sx - tw / 2f,
+                    y = tagBottom - 3.2f * scale * ts,
+                    size = lblSize,
+                    color = Color.White,
+                    strokeW = 1.45f * scale * ts
+                )
             }
         }
 
-        // 4c. Waypoints
-        val allWaypoints = if (activeRoute != null && activeRoute.isVisible) {
-            activeRoute.waypoints + waypoints
-        } else {
-            waypoints
-        }
-        val wptCullX = w * 0.72f
-        val wptCullY = h * 0.72f
-        var drawnTftWptLabels = 0
-        for (wpt in allWaypoints) {
-            val (wx, wy) = geoToLocal(wpt.coordinate)
-            if (wx in -wptCullX..wptCullX && wy in -wptCullY..wptCullY) {
-                val sym = wpt.symbol?.lowercase().orEmpty()
-                val pinColor = when {
-                    sym.contains("danger") || sym.contains("hazard") || sym.contains("alert") -> Color(255, 69, 58)
-                    sym.contains("gate") || sym.contains("obstacle") || sym.contains("rock") -> Color(255, 159, 10)
-                    sym.contains("water") || sym.contains("fountain") -> Color(0, 212, 255)
-                    sym.contains("fuel") || sym.contains("gas") -> Color(48, 209, 88)
-                    else -> Color(0, 229, 255)
-                }
-                val wptPinScale = 1f + (ts - 1f) * 0.45f
+        // 4b-2. Pin de destino buscado
+        if (destinationPin != null) {
+            val (dx, dy) = TftWaypointLayout.projectPoint(
+                coord = destinationPin,
+                mapCenter = center,
+                zoom = zoom,
+                tileSizePx = tileSizePx,
+                mapHeadingDeg = heading,
+                anchorX = anchorX,
+                anchorY = anchorY
+            )
+            if (dx in -marginScreen..(w + marginScreen) && dy in -marginScreen..(h + marginScreen)) {
+                val headY = dy - 13f * scale
+                dirArrowHaloPaint.strokeWidth = 3.2f * scale
+                canvas.drawLine(Offset(dx, headY + 3f * scale), Offset(dx, dy), dirArrowHaloPaint)
+                dirArrowFillPaint.strokeWidth = 1.8f * scale
+                canvas.drawLine(Offset(dx, headY + 3f * scale), Offset(dx, dy), dirArrowFillPaint)
                 waypointPinPaint.color = Color.Black
-                canvas.drawCircle(Offset(wx, wy), 9.5f * scale * wptPinScale, waypointPinPaint)
-                waypointPinPaint.color = pinColor
-                canvas.drawCircle(Offset(wx, wy), 7.5f * scale * wptPinScale, waypointPinPaint)
+                canvas.drawCircle(Offset(dx, headY), 10f * scale, waypointPinPaint)
+                waypointPinPaint.color = accentColor
+                canvas.drawCircle(Offset(dx, headY), 8f * scale, waypointPinPaint)
                 waypointPinPaint.color = Color.White
-                canvas.drawCircle(Offset(wx, wy), 3f * scale * wptPinScale, waypointPinPaint)
+                canvas.drawCircle(Offset(dx, headY), 3.4f * scale, waypointPinPaint)
+            }
+        }
 
-                if (config.showWaypointLabelsOnTft && drawnTftWptLabels < 20 && wpt.name.isNotBlank()) {
-                    drawnTftWptLabels++
-                    canvas.save()
-                    canvas.translate(wx, wy)
-                    canvas.rotate(heading.toFloat())
-                    val label = if (wpt.name.length > 16) wpt.name.take(15) else wpt.name
+        // 4c. Waypoints en espacio real de pantalla (chincheta alta visibilidad sobre el track)
+        if (config.showWaypointsOnTft) {
+            val routeWpts = if (activeRoute != null && activeRoute.isVisible) activeRoute.waypoints else emptyList()
+            val projectedWpts = TftWaypointLayout.computeWaypoints(
+                userWaypoints = waypoints,
+                routeWaypoints = routeWpts,
+                mapCenter = center,
+                zoom = zoom,
+                tileSizePx = tileSizePx,
+                mapHeadingDeg = heading,
+                anchorX = anchorX,
+                anchorY = anchorY,
+                width = w,
+                height = h,
+                scale = scale,
+                showLabels = config.showWaypointLabelsOnTft
+            )
+            val wptPinScale = 1f + (ts - 1f) * 0.45f
+            for (proj in projectedWpts) {
+                val wx = proj.screenX
+                val wy = proj.screenY
+                val pinColor = Color(proj.colorArgb)
+
+                // 1. Sombra en el suelo
+                val sw = 10f * scale * wptPinScale
+                val sh = 4.5f * scale * wptPinScale
+                waypointPinPaint.color = Color(0, 0, 0, 115)
+                canvas.drawOval(wx - sw * 0.5f, wy - sh * 0.5f, wx + sw * 0.5f, wy + sh * 0.5f, waypointPinPaint)
+
+                // 2. Tallo vertical que eleva la cabeza de la chincheta sobre el trazo del track
+                val pinHeadY = wy - 14f * scale * wptPinScale
+                dirArrowHaloPaint.strokeWidth = 3.2f * scale * wptPinScale
+                canvas.drawLine(Offset(wx, pinHeadY + 3f * scale * wptPinScale), Offset(wx, wy), dirArrowHaloPaint)
+                dirArrowFillPaint.strokeWidth = 1.8f * scale * wptPinScale
+                canvas.drawLine(Offset(wx, pinHeadY + 3f * scale * wptPinScale), Offset(wx, wy), dirArrowFillPaint)
+
+                // 3. Cabeza de chincheta con aro negro de alto contraste
+                waypointPinPaint.color = Color.Black
+                canvas.drawCircle(Offset(wx, pinHeadY), 10.5f * scale * wptPinScale, waypointPinPaint)
+                waypointPinPaint.color = pinColor
+                canvas.drawCircle(Offset(wx, pinHeadY), 8.5f * scale * wptPinScale, waypointPinPaint)
+                waypointPinPaint.color = Color.White
+                canvas.drawCircle(Offset(wx, pinHeadY), 4.2f * scale * wptPinScale, waypointPinPaint)
+                waypointPinPaint.color = Color(15, 23, 42)
+                canvas.drawCircle(Offset(wx, pinHeadY), 2.2f * scale * wptPinScale, waypointPinPaint)
+
+                // 4. Cartela con borde del color de categoría
+                if (proj.showLabel) {
+                    val rawName = proj.waypoint.name.trim()
+                    val label = if (rawName.length > 16) rawName.take(15) else rawName
                     val lblSize = 10.5f * scale * ts
                     val tw = TftVectorText.measureText(label, lblSize)
                     val padX = 6f * scale * wptPinScale
-                    val tagBottom = -11f * scale * wptPinScale
-                    val tagTop = tagBottom - (15f * scale * ts)
-                    val tagR = 5f * scale
-                    canvas.drawRoundRect(-tw / 2f - padX, tagTop, tw / 2f + padX, tagBottom, tagR, tagR, hudCardPaint)
+                    val tagBottom = pinHeadY - 10.5f * scale * wptPinScale
+                    val tagTop = tagBottom - (16f * scale * ts)
+                    val tagR = 4.5f * scale * wptPinScale
+                    val left = wx - tw / 2f - padX
+                    val right = wx + tw / 2f + padX
+                    canvas.drawRoundRect(left, tagTop, right, tagBottom, tagR, tagR, hudCardPaint)
+                    groupStrokePaint.color = pinColor
+                    groupStrokePaint.strokeWidth = 1.3f * scale
+                    canvas.drawRoundRect(left, tagTop, right, tagBottom, tagR, tagR, groupStrokePaint)
                     TftVectorText.drawText(
                         canvas = canvas,
                         text = label,
-                        x = -tw / 2f,
-                        y = tagBottom - 3.5f * scale * ts,
+                        x = wx - tw / 2f,
+                        y = tagBottom - 3.8f * scale * ts,
                         size = lblSize,
                         color = Color.White,
-                        strokeW = 1.5f * scale * ts
+                        strokeW = 1.55f * scale * ts
                     )
-                    canvas.restore()
                 }
             }
         }
-
-        canvas.restore()
 
         // 4d. Compañeros de grupo en tiempo real (en pantalla y radar de bordes configurables)
         val groupPlan = if (groupMembers.isNotEmpty() && (config.showGroupMembersOnTft || config.showGroupAlertsOnTft)) {
@@ -734,7 +821,7 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
             x = speedLeft + 18f * scale + spdWidth,
             y = speedBottom - 16f * scale * boxGrowth,
             size = spdUnitSize,
-            color = Color(255, 107, 0),
+            color = accentColor,
             strokeW = 1.8f * scale * ts
         )
 
@@ -911,7 +998,7 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
                 x = navLeft + 10f * scale,
                 y = battTop + 17f * scale * boxGrowth,
                 size = navTopSize,
-                color = Color(255, 107, 0),
+                color = accentColor,
                 strokeW = 1.4f * scale * ts
             )
             TftVectorText.drawText(

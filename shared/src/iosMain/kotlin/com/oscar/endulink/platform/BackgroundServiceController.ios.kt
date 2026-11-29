@@ -11,7 +11,7 @@ actual object BackgroundServiceController {
 
     private var isKeepAliveActive = false
 
-    actual fun startKeepAlive() {
+    actual fun startKeepAlive(highPower: Boolean) {
         IosH264BridgeHolder.bridge?.setKeepAlive(true)
         if (isKeepAliveActive) return
         try {

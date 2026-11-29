@@ -6,6 +6,7 @@ import com.oscar.endulink.platform.*
 import com.oscar.endulink.tiles.*
 import com.oscar.endulink.trail.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +62,10 @@ class EnduController {
 
     private val _mapHeading = MutableStateFlow(0.0)
     val mapHeading: StateFlow<Double> = _mapHeading.asStateFlow()
+
+    val liveHeading: StateFlow<Double> = locationProvider.liveHeadingFlow
+    val hasLiveHeading: Boolean
+        get() = locationProvider.hasLiveHeading
 
     // Estado de Navegación Activa
     private val _isNavigating = MutableStateFlow(false)
@@ -276,12 +281,17 @@ class EnduController {
     private var routeCalcJob: Job? = null
     private var approachCalcJob: Job? = null
     private var bikeSupervisorJob: Job? = null
+    private val bikeSupervisorWake = Channel<Unit>(Channel.CONFLATED)
     @kotlin.concurrent.Volatile
     private var bikeSearchResetAtMs: Long = 0L
     @kotlin.concurrent.Volatile
     private var forceImmediateKnock: Boolean = false
     @kotlin.concurrent.Volatile
     private var manuallyStoppedOnCurrentBikeWifi: Boolean = false
+    @kotlin.concurrent.Volatile
+    private var lastConnectedBikeIp: String? = null
+    @kotlin.concurrent.Volatile
+    private var lastConnectedBikeGateway: String? = null
     private val _isOffGpxTrack = MutableStateFlow(false)
     val isOffGpxTrack: StateFlow<Boolean> = _isOffGpxTrack.asStateFlow()
 
@@ -310,6 +320,7 @@ class EnduController {
         val savedSettings = SettingsStore.loadSettings()
         val normalizedDisplay = savedSettings.appDisplaySettings.normalized()
         _appDisplaySettings.value = normalizedDisplay
+        EnduPalette.applyAccentArgb(normalizedDisplay.accentColorArgb)
         _selectedLayer.value = MapLayer.fromRaw(savedSettings.selectedLayerRaw)
         val mergedBikeConfig = savedSettings.bikeMapConfig.copy(
             tftHudFontScale = normalizedDisplay.tftHudFontScale,
@@ -384,6 +395,9 @@ class EnduController {
             }
         }
 
+        // Escuchar cambios del sistema en la interfaz Wi-Fi (Android NetworkCallback / iOS NWPathMonitor)
+        setPlatformWifiChangeListener { onPlatformWifiChanged() }
+
         // Monitor pasivo de Wi-Fi de la moto (actualiza el estado de red; NO conecta automáticamente al abrir la app) y cronómetro REC
         scope.launch {
             var tick = 0
@@ -393,12 +407,19 @@ class EnduController {
                 if (tick % pollIntervalTicks == 0) {
                     val snap = getWifiSnapshot()
                     _wifiSnapshot.value = snap
-                    val onBikeWifi = snap?.isLikelyBikeWifi(_bikeQr.value) == true
+                    val onBikeWifi = snap?.isLikelyBikeWifi(_bikeQr.value, lastConnectedBikeGateway) == true
                     if (!onBikeWifi && wasOnBikeWifi) {
                         val curBikeState = _bikeState.value
                         if (bikeLink?.isOpen == true && (curBikeState == BikeState.SHOWING || curBikeState == BikeState.GREETED)) {
                             logBike("Wi-Fi de la moto perdido · Cerrando sesión TCP activa...")
                             bikeLink?.dropActiveSession("Wi-Fi de la moto desconectado")
+                        }
+                    } else if (onBikeWifi && !wasOnBikeWifi) {
+                        if (bikeLink?.isOpen == true && _bikeState.value == BikeState.LISTENING) {
+                            bikeSearchResetAtMs = Clock.System.now().toEpochMilliseconds()
+                            forceImmediateKnock = true
+                            updateBackgroundKeepAlive()
+                            bikeSupervisorWake.trySend(Unit)
                         }
                     }
                     wasOnBikeWifi = onBikeWifi
@@ -411,8 +432,19 @@ class EnduController {
             }
         }
 
+        // Canal ligero de alta frecuencia para rotación fluida del mapa en modo giroscopio (sin disparar cálculos GPS)
+        scope.launch {
+            locationProvider.liveHeadingFlow.collect { liveHeadingDeg ->
+                if (_followMode.value == MapFollowMode.FOLLOW_HEADING && locationProvider.hasLiveHeading) {
+                    _mapHeading.value = liveHeadingDeg
+                }
+            }
+        }
+
         // Observador continuo de ubicación GPS
         scope.launch {
+            var lastProcessedCoord: GeoCoord? = null
+            var lastProgressRouteId: String? = null
             locationProvider.telemetryFlow.collect { telemetry ->
                 if (groupManager.activeRoomCode.value != null) {
                     val nowBattMs = Clock.System.now().toEpochMilliseconds()
@@ -423,19 +455,15 @@ class EnduController {
                     groupManager.onLocationUpdate(telemetry, cachedGroupBattPct)
                 }
                 telemetry.coordinate?.let { pos ->
+                    val coordChanged = (pos != lastProcessedCoord)
+                    lastProcessedCoord = pos
                     groupManager.updateFallbackCoordinate(pos)
-                    if (_followMode.value != MapFollowMode.FREE && _mapCenter.value.distanceTo(pos) >= 0.6) {
+                    if (coordChanged && _followMode.value != MapFollowMode.FREE && _mapCenter.value.distanceTo(pos) >= 0.6) {
                         _mapCenter.value = pos
-                    }
-                    if (_followMode.value == MapFollowMode.FOLLOW_HEADING && telemetry.hasValidHeading) {
-                        val headingDelta = kotlin.math.abs(((telemetry.headingDegrees - _mapHeading.value + 540.0) % 360.0) - 180.0)
-                        if (headingDelta >= 1.0) {
-                            _mapHeading.value = telemetry.headingDegrees
-                        }
                     }
 
                     // Grabación REC
-                    if (trackRecorder.isRecording) {
+                    if (coordChanged && trackRecorder.isRecording) {
                         if (trackRecorder.addPoint(pos.latitude, pos.longitude, telemetry.altitudeM, telemetry.speedKmh)) {
                             _recordedCoords.value = trackRecorder.recordedPoints.map { it.coordinate }
                             _recordingStats.value = getRecordingStats()
@@ -444,7 +472,7 @@ class EnduController {
 
                     // Marcar paradas intermedias completadas al pasar por ellas durante navegación activa
                     val currentStops = _intermediateWaypoints.value
-                    if (_isNavigating.value && currentStops.isNotEmpty() && pos.distanceTo(currentStops.first().coordinate) <= 65.0) {
+                    if (coordChanged && _isNavigating.value && currentStops.isNotEmpty() && pos.distanceTo(currentStops.first().coordinate) <= 65.0) {
                         val visited = currentStops.first()
                         _intermediateWaypoints.value = currentStops.drop(1)
                         _statusBannerMessage.value = "Parada completada: ${visited.title}"
@@ -453,7 +481,7 @@ class EnduController {
                     // Transición automática del enlace por carretera al track GPX al llegar al punto de enlace
                     val currentApproach = _approachRoadRoute.value
                     val gpxRoute = selectedRoute
-                    if (_isNavigating.value && currentApproach != null && gpxRoute != null) {
+                    if (coordChanged && _isNavigating.value && currentApproach != null && gpxRoute != null) {
                         val distToApproachEnd = pos.distanceTo(currentApproach.destinationCoordinate)
                         val mLat = RouteNavigator.METERS_PER_DEG_LAT
                         val mLon = RouteNavigator.metersPerDegLon(pos.latitude)
@@ -474,11 +502,13 @@ class EnduController {
 
                     // Progreso de navegación sobre la ruta activa (Destino buscado, Enlace o GPX)
                     val navRoute = activeNavigationRoute
-                    if (navRoute != null) {
+                    if (navRoute != null && (coordChanged || _trackProgress.value == null || lastProgressRouteId != navRoute.id)) {
+                        val sameRoute = (lastProgressRouteId == navRoute.id)
+                        lastProgressRouteId = navRoute.id
                         val progress = RouteNavigator.calculateProgress(
                             route = navRoute,
                             coord = pos,
-                            lastSegmentIndex = _trackProgress.value?.nearestIndex
+                            lastSegmentIndex = if (sameRoute) _trackProgress.value?.nearestIndex else null
                         )
                         _trackProgress.value = progress
 
@@ -669,21 +699,49 @@ class EnduController {
 
     fun start() {
         locationProvider.startTracking()
+        syncHeadingSensorRate()
         updateBackgroundKeepAlive()
     }
 
+    private fun syncHeadingSensorRate() {
+        locationProvider.setHeadingFastMode(_followMode.value == MapFollowMode.FOLLOW_HEADING)
+    }
+
+    private fun onPlatformWifiChanged() {
+        scope.launch(Dispatchers.IO) {
+            val snap = getWifiSnapshot()
+            _wifiSnapshot.value = snap
+            val link = bikeLink ?: return@launch
+            if (!link.isOpen) return@launch
+
+            val onBikeWifi = snap?.isLikelyBikeWifi(_bikeQr.value, lastConnectedBikeGateway) == true
+            val curState = _bikeState.value
+            if (!onBikeWifi && (curState == BikeState.SHOWING || curState == BikeState.GREETED)) {
+                logBike("Cambio de Wi-Fi detectado sin red de la moto · Reiniciando sesión TCP...")
+                link.dropActiveSession("Wi-Fi de la moto desconectado")
+            } else if (curState == BikeState.LISTENING && snap != null) {
+                bikeSearchResetAtMs = Clock.System.now().toEpochMilliseconds()
+                forceImmediateKnock = true
+                updateBackgroundKeepAlive()
+                bikeSupervisorWake.trySend(Unit)
+            }
+        }
+    }
+
     private fun updateBackgroundKeepAlive() {
+        val isBikeOpen = bikeLink?.isOpen == true && _bikeState.value != BikeState.CLOSED
         val isBikeActiveOrSearching = _bikeState.value == BikeState.SHOWING ||
             _bikeState.value == BikeState.GREETED ||
             (_bikeState.value == BikeState.LISTENING && _bikeSearchRemainingSeconds.value != null)
         val inGroup = groupManager.activeRoomCode.value != null
-        val shouldKeepAlive = _isNavigating.value || _isRecording.value || isBikeActiveOrSearching || inGroup
+        val shouldKeepAlive = _isNavigating.value || _isRecording.value || isBikeOpen || inGroup
         val shouldHighPowerGps = _isNavigating.value || _isRecording.value ||
             _bikeState.value == BikeState.SHOWING || _bikeState.value == BikeState.GREETED ||
             (inGroup && !groupManager.config.value.batterySaverMode)
+        val highPowerKeepAlive = shouldHighPowerGps || isBikeActiveOrSearching || inGroup
         locationProvider.setHighPowerMode(shouldHighPowerGps)
         if (shouldKeepAlive) {
-            BackgroundServiceController.startKeepAlive()
+            BackgroundServiceController.startKeepAlive(highPower = highPowerKeepAlive)
         } else {
             BackgroundServiceController.stopKeepAlive()
         }
@@ -726,15 +784,21 @@ class EnduController {
         if (_followMode.value == MapFollowMode.FOLLOW_HEADING) {
             _followMode.value = MapFollowMode.FOLLOW
         }
+        syncHeadingSensorRate()
     }
 
     fun setFollowMode(mode: MapFollowMode) {
         _followMode.value = mode
+        syncHeadingSensorRate()
         if (mode != MapFollowMode.FREE) {
             riderTelemetry.value.coordinate?.let { _mapCenter.value = it }
         }
-        if (mode == MapFollowMode.FOLLOW_HEADING && riderTelemetry.value.hasValidHeading) {
-            _mapHeading.value = riderTelemetry.value.headingDegrees
+        if (mode == MapFollowMode.FOLLOW_HEADING) {
+            if (locationProvider.hasLiveHeading) {
+                _mapHeading.value = locationProvider.liveHeadingFlow.value
+            } else if (riderTelemetry.value.hasValidHeading) {
+                _mapHeading.value = riderTelemetry.value.headingDegrees
+            }
         }
     }
 
@@ -755,11 +819,16 @@ class EnduController {
             MapFollowMode.FOLLOW_HEADING -> MapFollowMode.FOLLOW
         }
         _followMode.value = nextMode
+        syncHeadingSensorRate()
         riderTelemetry.value.coordinate?.let {
             _mapCenter.value = it
         }
-        if (nextMode == MapFollowMode.FOLLOW_HEADING && riderTelemetry.value.hasValidHeading) {
-            _mapHeading.value = riderTelemetry.value.headingDegrees
+        if (nextMode == MapFollowMode.FOLLOW_HEADING) {
+            if (locationProvider.hasLiveHeading) {
+                _mapHeading.value = locationProvider.liveHeadingFlow.value
+            } else if (riderTelemetry.value.hasValidHeading) {
+                _mapHeading.value = riderTelemetry.value.headingDegrees
+            }
         } else if (nextMode == MapFollowMode.FOLLOW) {
             _mapHeading.value = 0.0
         }
@@ -793,6 +862,7 @@ class EnduController {
     fun updateAppDisplaySettings(transform: (AppDisplaySettings) -> AppDisplaySettings) {
         val updated = transform(_appDisplaySettings.value).normalized()
         _appDisplaySettings.value = updated
+        EnduPalette.applyAccentArgb(updated.accentColorArgb)
         syncBikeConfigWithDisplaySettings(updated)
         persistSettings()
         refreshStaticPreview()
@@ -801,6 +871,7 @@ class EnduController {
     fun resetAppDisplaySettings() {
         val defaults = AppDisplaySettings()
         _appDisplaySettings.value = defaults
+        EnduPalette.applyAccentArgb(defaults.accentColorArgb)
         _bikeMapConfig.value = _bikeMapConfig.value.copy(
             showGpxOffTrackWarning = true,
             tftHudFontScale = defaults.tftHudFontScale,
@@ -1598,6 +1669,7 @@ class EnduController {
         current.add(marker)
         _quickMarkers.value = current
         WaypointStore.saveWaypoints(current)
+        refreshStaticPreview()
         return marker
     }
 
@@ -1611,12 +1683,14 @@ class EnduController {
         }
         _quickMarkers.value = updated
         WaypointStore.saveWaypoints(updated)
+        refreshStaticPreview()
     }
 
     fun deleteWaypoint(id: String) {
         val updated = _quickMarkers.value.filter { it.id != id }
         _quickMarkers.value = updated
         WaypointStore.saveWaypoints(updated)
+        refreshStaticPreview()
     }
 
     fun navigateToWaypoint(wpt: GPXWaypoint) {
@@ -1717,6 +1791,12 @@ class EnduController {
             override fun log(line: String) = logBike(line)
             override fun state(state: BikeState) {
                 _bikeState.value = state
+                if (state == BikeState.GREETED || state == BikeState.SHOWING) {
+                    bikeLink?.lastBikeIp?.let { lastConnectedBikeIp = it }
+                    (_wifiSnapshot.value ?: getWifiSnapshot())?.gatewayCandidateIP
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { lastConnectedBikeGateway = it }
+                }
                 if (state == BikeState.SHOWING || state == BikeState.GREETED || state == BikeState.CLOSED) {
                     _bikeSearchRemainingSeconds.value = null
                 }
@@ -1727,6 +1807,7 @@ class EnduController {
                 forceImmediateKnock = true
                 logBike("Sesión interrumpida ($why) · Esperando reconexión automática...")
                 updateBackgroundKeepAlive()
+                bikeSupervisorWake.trySend(Unit)
             }
         }
 
@@ -1743,15 +1824,28 @@ class EnduController {
 
         bikeSupervisorJob?.cancel()
         bikeSupervisorJob = scope.launch {
-            val idleTimeoutMs = 180_000L // 3 minutos de búsqueda activa -> pasa a escucha pasiva sin gasto de batería
+            val idleTimeoutMs = 180_000L // 3 minutos de búsqueda activa -> pasa a espera pasiva ligera sin WakeLock
             var lastKnockMs = 0L
             var lastWifiNudgeMs = 0L
             var knockRound = 0
             var pausedLogged = false
+            var greetedSinceMs = 0L
 
             while (isActive && link.isOpen) {
                 val curState = _bikeState.value
                 val nowMs = Clock.System.now().toEpochMilliseconds()
+
+                if (curState == BikeState.GREETED) {
+                    if (greetedSinceMs == 0L) greetedSinceMs = nowMs
+                    if (nowMs - greetedSinceMs >= 15_000L) {
+                        logBike("Handshake TFT detenido en GREETED · Reintentando conexión...")
+                        greetedSinceMs = 0L
+                        forceImmediateKnock = true
+                        link.dropActiveSession("Timeout esperando vídeo TFT")
+                    }
+                } else {
+                    greetedSinceMs = 0L
+                }
 
                 if (curState == BikeState.SHOWING || curState == BikeState.GREETED) {
                     bikeSearchResetAtMs = nowMs
@@ -1759,12 +1853,13 @@ class EnduController {
                     lastKnockMs = 0L
                     knockRound = 0
                     pausedLogged = false
+                    withTimeoutOrNull(1000L) { bikeSupervisorWake.receive() }
                 } else {
                     val snap = getWifiSnapshot()
                     if (snap != null) {
                         _wifiSnapshot.value = snap
                     }
-                    val onBikeWifi = snap?.isLikelyBikeWifi(_bikeQr.value) == true
+                    val onBikeWifi = snap?.isLikelyBikeWifi(_bikeQr.value, lastConnectedBikeGateway) == true
                     if (onBikeWifi) {
                         // Mientras estemos conectados al Wi-Fi de la moto, mantener activo el intento de llamada
                         bikeSearchResetAtMs = nowMs
@@ -1779,13 +1874,27 @@ class EnduController {
                         }
                         if (!pausedLogged) {
                             pausedLogged = true
-                            logBike("Búsqueda activa en pausa por ahorro de batería (puertos 10920-10922 siguen abiertos esperando conexión Wi-Fi)")
+                            logBike("Búsqueda en espera ligera por ahorro de batería (puertos 10920-10922 y detector Wi-Fi siguen activos)")
                         }
+                        // En modo espera seguimos refrescando la sugerencia Wi-Fi cada 30 s por si vuelve la moto
+                        if (nowMs - lastWifiNudgeMs >= 30_000L) {
+                            val savedQr = _bikeQr.value
+                            if (savedQr != null) {
+                                lastWifiNudgeMs = nowMs
+                                nudgeBikeWifiReconnect(savedQr.ssid, savedQr.password)
+                            }
+                        }
+                        withTimeoutOrNull(3000L) { bikeSupervisorWake.receive() }
                     } else {
-                        pausedLogged = false
-                        _bikeSearchRemainingSeconds.value = ((idleTimeoutMs - elapsedMs) / 1000L).toInt().coerceAtLeast(1)
+                        if (pausedLogged || _bikeSearchRemainingSeconds.value == null) {
+                            pausedLogged = false
+                            _bikeSearchRemainingSeconds.value = ((idleTimeoutMs - elapsedMs) / 1000L).toInt().coerceAtLeast(1)
+                            updateBackgroundKeepAlive()
+                        } else {
+                            _bikeSearchRemainingSeconds.value = ((idleTimeoutMs - elapsedMs) / 1000L).toInt().coerceAtLeast(1)
+                        }
 
-                        if (!onBikeWifi && nowMs - lastWifiNudgeMs >= 5_000L) {
+                        if (!onBikeWifi && nowMs - lastWifiNudgeMs >= 8_000L) {
                             val savedQr = _bikeQr.value
                             if (savedQr != null) {
                                 lastWifiNudgeMs = nowMs
@@ -1801,12 +1910,16 @@ class EnduController {
                             knockRound++
 
                             val detectedGateway = snap?.gatewayCandidateIP?.takeIf { it.isNotBlank() }
-                            val useGatewayOnly = onBikeWifi && detectedGateway != null && (knockRound % 3 != 0)
+                            val rememberedIp = lastConnectedBikeIp?.takeIf { it.isNotBlank() }
+                            val rememberedGateway = lastConnectedBikeGateway?.takeIf { it.isNotBlank() }
+                            val useGatewayOnly = onBikeWifi && (detectedGateway != null || rememberedIp != null) && (knockRound % 3 != 0)
                             val knockCandidates = if (useGatewayOnly) {
-                                listOf(detectedGateway!!)
+                                listOfNotNull(detectedGateway, rememberedIp, rememberedGateway).distinct()
                             } else {
                                 listOfNotNull(
                                     detectedGateway,
+                                    rememberedIp,
+                                    rememberedGateway,
                                     "192.168.43.1",
                                     "192.168.49.1",
                                     "192.168.169.1"
@@ -1830,9 +1943,9 @@ class EnduController {
                                 }
                             }
                         }
+                        withTimeoutOrNull(1000L) { bikeSupervisorWake.receive() }
                     }
                 }
-                delay(1000)
             }
         }
     }
@@ -1910,6 +2023,26 @@ class EnduController {
         logBike("QR Wi-Fi de la moto eliminado")
     }
 
+    fun remainingRoadCoordinates(
+        road: CalculatedRoadRoute,
+        progress: TrackProgress? = _trackProgress.value
+    ): List<GeoCoord> {
+        val prog = progress ?: return road.coordinates
+        val matchesRoute = prog.routeId.isEmpty() || prog.routeId == road.asGPXRoute.id
+        if (!matchesRoute) return road.coordinates
+        val shouldTrim = _isNavigating.value ||
+            (_customRouteOrigin.value == null && prog.offTrackMeters <= 80.0)
+        return if (shouldTrim) {
+            RouteNavigator.trimRemainingCoordinates(
+                coordinates = road.coordinates,
+                progress = prog,
+                expectedRouteId = road.asGPXRoute.id
+            )
+        } else {
+            road.coordinates
+        }
+    }
+
     private data class TftRouteHudSnapshot(
         val roadRouteCoordinates: List<GeoCoord>?,
         val remainingKm: Double?,
@@ -1919,12 +2052,14 @@ class EnduController {
         val waypoints: List<GPXWaypoint>,
         val intermediateStops: List<GeoCoord>,
         val gpxOffTrackTarget: GeoCoord?,
-        val gpxOffTrackMeters: Double?
+        val gpxOffTrackMeters: Double?,
+        val destinationPin: GeoCoord?
     )
 
     private fun buildTftRouteHudSnapshot(): TftRouteHudSnapshot {
         val activeRoad = destinationRoadRoute ?: _approachRoadRoute.value
-        val remKm = _trackProgress.value?.remainingKm ?: activeRoad?.distanceKm ?: selectedRoute?.totalDistanceKm
+        val progress = _trackProgress.value
+        val remKm = progress?.remainingKm ?: activeRoad?.distanceKm ?: selectedRoute?.totalDistanceKm
         val remMinutes = activeRoad?.let { road ->
             val km = remKm ?: road.distanceKm
             val ratio = (km / road.distanceKm.coerceAtLeast(0.1)).coerceIn(0.0, 1.0)
@@ -1939,17 +2074,30 @@ class EnduController {
         val showOffGpx = _isOffGpxTrack.value &&
             activeRoad == null &&
             selectedRoute?.isVisible == true &&
-            _trackProgress.value != null
+            progress != null
+        val visibleExtraWaypoints = if (selectedRoute == null) {
+            _routes.value
+                .filter { it.isVisible && it.waypoints.isNotEmpty() }
+                .flatMap { it.waypoints }
+        } else {
+            emptyList()
+        }
+        val tftWaypoints = if (visibleExtraWaypoints.isEmpty()) {
+            _quickMarkers.value
+        } else {
+            _quickMarkers.value + visibleExtraWaypoints
+        }
         return TftRouteHudSnapshot(
-            roadRouteCoordinates = activeRoad?.coordinates,
+            roadRouteCoordinates = activeRoad?.let { remainingRoadCoordinates(it, progress) },
             remainingKm = remKm,
             remainingMinutes = remMinutes,
             routeTypeLabel = routeTypeLabel,
             nextInstruction = activeRoad?.currentInstruction(riderTelemetry.value.coordinate),
-            waypoints = _quickMarkers.value,
+            waypoints = tftWaypoints,
             intermediateStops = _intermediateWaypoints.value.map { it.coordinate },
-            gpxOffTrackTarget = if (showOffGpx) _trackProgress.value?.projectedCoordinate else null,
-            gpxOffTrackMeters = if (showOffGpx) _trackProgress.value?.offTrackMeters else null
+            gpxOffTrackTarget = if (showOffGpx) progress?.projectedCoordinate else null,
+            gpxOffTrackMeters = if (showOffGpx) progress?.offTrackMeters else null,
+            destinationPin = _searchPin.value?.coordinate
         )
     }
 
@@ -1986,7 +2134,8 @@ class EnduController {
             groupActiveCount = activeGroupCount,
             activeNotification = activeNotif,
             gpxOffTrackTarget = snap.gpxOffTrackTarget,
-            gpxOffTrackMeters = snap.gpxOffTrackMeters
+            gpxOffTrackMeters = snap.gpxOffTrackMeters,
+            destinationPin = snap.destinationPin
         ) ?: return null
 
         if (_isBikeSheetOpen.value && ++previewDecimator % 15 == 0) {
@@ -2009,7 +2158,8 @@ class EnduController {
                 groupActiveCount = activeGroupCount,
                 activeNotification = activeNotif,
                 gpxOffTrackTarget = snap.gpxOffTrackTarget,
-                gpxOffTrackMeters = snap.gpxOffTrackMeters
+                gpxOffTrackMeters = snap.gpxOffTrackMeters,
+                destinationPin = snap.destinationPin
             )
             if (preview != null) {
                 previewSeqLock.withLock { ++previewRequestSeq }
@@ -2050,7 +2200,8 @@ class EnduController {
             groupActiveCount = activeGroupCount,
             activeNotification = activeNotif,
             gpxOffTrackTarget = snap.gpxOffTrackTarget,
-            gpxOffTrackMeters = snap.gpxOffTrackMeters
+            gpxOffTrackMeters = snap.gpxOffTrackMeters,
+            destinationPin = snap.destinationPin
         )
 
         // Actualizar preview periódicamente en el mismo hilo tras renderRgba para evitar contención de lock
@@ -2074,7 +2225,8 @@ class EnduController {
                 groupActiveCount = activeGroupCount,
                 activeNotification = activeNotif,
                 gpxOffTrackTarget = snap.gpxOffTrackTarget,
-                gpxOffTrackMeters = snap.gpxOffTrackMeters
+                gpxOffTrackMeters = snap.gpxOffTrackMeters,
+                destinationPin = snap.destinationPin
             )
             if (preview != null) {
                 previewSeqLock.withLock { ++previewRequestSeq }
@@ -2176,7 +2328,8 @@ class EnduController {
                 groupActiveCount = activeGroupCount,
                 activeNotification = activeNotif,
                 gpxOffTrackTarget = snap.gpxOffTrackTarget,
-                gpxOffTrackMeters = snap.gpxOffTrackMeters
+                gpxOffTrackMeters = snap.gpxOffTrackMeters,
+                destinationPin = snap.destinationPin
             )
             if (preview != null) {
                 val shouldPublish = previewSeqLock.withLock { seq == previewRequestSeq }
@@ -2343,6 +2496,18 @@ class EnduController {
 
     fun setGpxOffTrackWarningEnabled(enabled: Boolean) {
         _bikeMapConfig.value = _bikeMapConfig.value.copy(showGpxOffTrackWarning = enabled)
+        persistSettings()
+        refreshStaticPreview()
+    }
+
+    fun setBikeWaypointsDisplayConfig(showWaypoints: Boolean, showLabels: Boolean) {
+        _bikeMapConfig.value = _bikeMapConfig.value.copy(
+            showWaypointsOnTft = showWaypoints,
+            showWaypointLabelsOnTft = showLabels
+        )
+        if (_appDisplaySettings.value.showWaypointLabelsOnMap != showLabels) {
+            _appDisplaySettings.value = _appDisplaySettings.value.copy(showWaypointLabelsOnMap = showLabels)
+        }
         persistSettings()
         refreshStaticPreview()
     }

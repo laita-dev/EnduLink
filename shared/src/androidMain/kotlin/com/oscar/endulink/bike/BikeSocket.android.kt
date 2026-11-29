@@ -2,18 +2,75 @@ package com.oscar.endulink.bike
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 
 object AndroidSocketBinder {
     @Volatile
     var wifiNetwork: Network? = null
+
+    val wifiNetworks = ConcurrentHashMap<Network, LinkProperties>()
+
+    @Suppress("DEPRECATION")
+    fun findLiveWifiNetworkForHost(cm: ConnectivityManager?, host: String): Network? {
+        if (cm == null) return wifiNetwork
+        val hostPrefix = host.substringBeforeLast('.', missingDelimiterValue = "")
+            .takeIf { it.count { ch -> ch == '.' } == 2 }
+
+        // Limpiar redes que ya no tienen transporte Wi-Fi activo
+        val candidates = LinkedHashSet<Network>()
+        wifiNetwork?.let { candidates.add(it) }
+        candidates.addAll(wifiNetworks.keys)
+        try {
+            cm.allNetworks.forEach { candidates.add(it) }
+        } catch (_: Exception) {}
+
+        val liveWifis = mutableListOf<Network>()
+        for (net in candidates) {
+            val isLiveWifi = try {
+                cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            } catch (_: Exception) {
+                false
+            }
+            if (isLiveWifi) {
+                liveWifis.add(net)
+            } else {
+                wifiNetworks.remove(net)
+                if (wifiNetwork == net) wifiNetwork = null
+            }
+        }
+
+        if (hostPrefix != null) {
+            for (net in liveWifis) {
+                val lp = wifiNetworks[net] ?: try {
+                    cm.getLinkProperties(net)?.also { wifiNetworks[net] = it }
+                } catch (_: Exception) {
+                    null
+                }
+                val hasMatchingIpv4 = lp?.linkAddresses?.any { la ->
+                    val addr = la.address
+                    addr is Inet4Address && addr.hostAddress?.startsWith("$hostPrefix.") == true
+                } == true
+                if (hasMatchingIpv4) {
+                    wifiNetwork = net
+                    return net
+                }
+            }
+        }
+
+        val fallback = liveWifis.firstOrNull()
+        wifiNetwork = fallback
+        return fallback
+    }
 }
 
 class AndroidBikeSocket(private val socket: Socket) : BikeSocket {
@@ -100,26 +157,29 @@ actual object BikeSocketFactory {
         socket.keepAlive = true
 
         // En Android, si estamos conectados a un Wi-Fi sin Internet (la pantalla de la moto),
-        // atamos el socket TCP saliente a la interfaz Wi-Fi para evitar que el sistema lo desvíe al 4G/5G.
+        // atamos el socket TCP saliente a la interfaz Wi-Fi activa de esa subred para evitar
+        // que el sistema lo desvíe al 4G/5G o quede unido a un Network caducado tras apagar la moto.
         if (!host.startsWith("127.")) {
-            try {
-                val targetNetwork = AndroidSocketBinder.wifiNetwork ?: findActiveWifiNetwork()
-                targetNetwork?.bindSocket(socket)
-            } catch (_: Exception) {}
+            val ctx = com.oscar.endulink.platform.AndroidAppContext.appContext ?: AndroidBikeKeysStorage.appContext
+            val cm = ctx?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val targetNetwork = AndroidSocketBinder.findLiveWifiNetworkForHost(cm, host)
+            if (targetNetwork != null) {
+                try {
+                    targetNetwork.bindSocket(socket)
+                } catch (_: Exception) {
+                    AndroidSocketBinder.wifiNetworks.remove(targetNetwork)
+                    if (AndroidSocketBinder.wifiNetwork == targetNetwork) {
+                        AndroidSocketBinder.wifiNetwork = null
+                    }
+                    try {
+                        AndroidSocketBinder.findLiveWifiNetworkForHost(cm, host)?.bindSocket(socket)
+                    } catch (_: Exception) {}
+                }
+            }
         }
 
         socket.connect(InetSocketAddress(host, port), timeoutMs)
         return AndroidBikeSocket(socket)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun findActiveWifiNetwork(): Network? {
-        val ctx = AndroidBikeKeysStorage.appContext ?: return null
-        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
-        return cm.allNetworks.firstOrNull { net ->
-            val caps = cm.getNetworkCapabilities(net)
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        }
     }
 }
 
