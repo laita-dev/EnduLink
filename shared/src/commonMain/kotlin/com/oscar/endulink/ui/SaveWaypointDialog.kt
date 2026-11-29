@@ -202,7 +202,7 @@ fun SaveWaypointDialog(
                 ) {
                     Text(
                         text = "✓ Guardar Waypoint",
-                        color = Color.White,
+                        color = EnduPalette.OnAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )

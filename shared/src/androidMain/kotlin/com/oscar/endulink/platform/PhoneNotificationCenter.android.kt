@@ -130,7 +130,7 @@ class EnduNotificationListenerService : NotificationListenerService() {
                 AppNotificationStyle(
                     appName = "EnduLink",
                     category = if (isUrgent) TftNotificationCategory.ALERT else TftNotificationCategory.APP,
-                    accentArgb = if (isUrgent) 0xFFFF3B30L else 0xFFFF6B00L
+                    accentArgb = if (isUrgent) 0xFFFF3B30L else com.oscar.endulink.ui.EnduPalette.accentArgb
                 )
             }
             else -> {
@@ -144,7 +144,12 @@ class EnduNotificationListenerService : NotificationListenerService() {
                     Notification.CATEGORY_ERROR -> TftNotificationCategory.ALERT
                     else -> TftNotificationCategory.APP
                 }
-                AppNotificationStyle(label, cat, cat.defaultAccentArgb)
+                val resolvedAccent = if (cat == TftNotificationCategory.APP) {
+                    com.oscar.endulink.ui.EnduPalette.accentArgb
+                } else {
+                    cat.defaultAccentArgb
+                }
+                AppNotificationStyle(label, cat, resolvedAccent)
             }
         }
     }

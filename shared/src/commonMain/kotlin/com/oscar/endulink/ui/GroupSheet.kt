@@ -584,7 +584,7 @@ fun GroupSheet(
                             val quickStatuses = listOf(
                                 RiderStatus.RIDING to EnduPalette.Success,
                                 RiderStatus.STOPPED_WAIT to EnduPalette.Warning,
-                                RiderStatus.MECHANICAL to EnduPalette.Accent,
+                                RiderStatus.MECHANICAL to EnduPalette.AlertOrange,
                                 RiderStatus.SOS to EnduPalette.Danger
                             )
                             Row(

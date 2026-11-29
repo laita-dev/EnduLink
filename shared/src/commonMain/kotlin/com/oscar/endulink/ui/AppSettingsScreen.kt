@@ -13,18 +13,28 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oscar.endulink.platform.ENDULINK_PRIVACY_POLICY_URL
+import com.oscar.endulink.platform.PlatformAppUpdater
 import com.oscar.endulink.platform.getPlatformName
+import com.oscar.endulink.trail.APP_ACCENT_PRESETS
 import com.oscar.endulink.trail.AppDisplaySettings
+import com.oscar.endulink.trail.DEFAULT_APP_ACCENT_ARGB
 import com.oscar.endulink.trail.HudButtonSlot
 import com.oscar.endulink.trail.HudButtonsLayout
 import com.oscar.endulink.trail.HudLayoutPreset
 import com.oscar.endulink.trail.KeepScreenOnMode
+import com.oscar.endulink.trail.argbToHsv
+import com.oscar.endulink.trail.formatHexRgb
+import com.oscar.endulink.trail.hsvToOpaqueArgb
+import com.oscar.endulink.trail.isLightAccentColor
+import com.oscar.endulink.trail.parseHexRgb
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -114,6 +124,16 @@ fun AppSettingsScreen(
                     // VISTA PREVIA EN VIVO DEL TAMAÑO DE FUENTE
                     // ------------------------------------------
                     LiveTypographyPreviewCard(settings = settings)
+
+                    // ------------------------------------------
+                    // TARJETA 0: APARIENCIA Y COLOR DE LA APP
+                    // ------------------------------------------
+                    AppColorAppearanceCard(
+                        accentColorArgb = settings.accentColorArgb,
+                        onSelectAccentArgb = { newArgb ->
+                            onUpdateSettings { it.copy(accentColorArgb = newArgb) }
+                        }
+                    )
 
                     // ------------------------------------------
                     // TARJETA 1: PANTALLA Y LEGIBILIDAD
@@ -700,7 +720,7 @@ private fun SettingsSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = EnduPalette.OnAccent,
                 checkedTrackColor = EnduPalette.Accent,
                 uncheckedThumbColor = EnduPalette.TextSecondary,
                 uncheckedTrackColor = EnduPalette.SurfaceHigh
@@ -732,12 +752,388 @@ private fun SettingsChoiceChip(
     ) {
         Text(
             text = label,
-            color = if (selected) Color.White else EnduPalette.TextPrimary,
+            color = if (selected) EnduPalette.OnAccent else EnduPalette.TextPrimary,
             fontSize = 11.5.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun AppColorAppearanceCard(
+    accentColorArgb: Long,
+    onSelectAccentArgb: (Long) -> Unit
+) {
+    val activePreset = remember(accentColorArgb) {
+        APP_ACCENT_PRESETS.firstOrNull { it.argb == accentColorArgb }
+    }
+    var customExpanded by remember { mutableStateOf(activePreset == null) }
+    val (initialH, initialS, initialV) = remember(accentColorArgb) { argbToHsv(accentColorArgb) }
+    var hue by remember { mutableStateOf(initialH) }
+    var saturation by remember { mutableStateOf(initialS.coerceIn(0f, 1f)) }
+    var brightness by remember { mutableStateOf(initialV.coerceIn(0.35f, 1f)) }
+    var hexInput by remember { mutableStateOf(formatHexRgb(accentColorArgb)) }
+    var hexError by remember { mutableStateOf(false) }
+
+    LaunchedEffect(accentColorArgb) {
+        val (h, s, v) = argbToHsv(accentColorArgb)
+        val recomputed = hsvToOpaqueArgb(hue, saturation, brightness)
+        if (recomputed != accentColorArgb) {
+            hue = h
+            saturation = s.coerceIn(0f, 1f)
+            brightness = v.coerceIn(0.35f, 1f)
+        }
+        val formatted = formatHexRgb(accentColorArgb)
+        if (parseHexRgb(hexInput) != accentColorArgb) {
+            hexInput = formatted
+            hexError = false
+        }
+    }
+
+    val rainbowBrush = remember {
+        Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFFFF0000),
+                Color(0xFFFFFF00),
+                Color(0xFF00FF00),
+                Color(0xFF00FFFF),
+                Color(0xFF0000FF),
+                Color(0xFFFF00FF),
+                Color(0xFFFF0000)
+            )
+        )
+    }
+
+    SettingsSectionCard(title = "APARIENCIA Y COLOR") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Color principal de la app",
+                    color = EnduPalette.TextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Se aplica en tiempo real en toda la interfaz, el HUD TFT y el escáner QR",
+                    color = EnduPalette.TextMuted,
+                    fontSize = 11.sp
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(EnduPalette.Accent.copy(alpha = 0.18f))
+                    .border(1.dp, EnduPalette.Accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(EnduPalette.Accent)
+                )
+                Text(
+                    text = formatHexRgb(accentColorArgb),
+                    color = EnduPalette.Accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        // Grid 2x3 de presets optimizados sobre fondo oscuro
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            APP_ACCENT_PRESETS.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    pair.forEach { preset ->
+                        val isSelected = accentColorArgb == preset.argb
+                        val presetColor = Color(preset.argb)
+                        val checkColor = if (isLightAccentColor(preset.argb)) Color(0xFF0A0E14) else Color.White
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) presetColor.copy(alpha = 0.16f) else EnduPalette.SurfaceHigh
+                                )
+                                .border(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) presetColor else EnduPalette.Outline,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { onSelectAccentArgb(preset.argb) }
+                                .padding(horizontal = 9.dp, vertical = 8.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(presetColor)
+                                    .border(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f),
+                                        shape = CircleShape
+                                    )
+                            ) {
+                                if (isSelected) {
+                                    Text(
+                                        text = "✓",
+                                        color = checkColor,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = preset.label,
+                                    color = if (isSelected) presetColor else EnduPalette.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = preset.subtitle,
+                                    color = EnduPalette.TextMuted,
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        // Selector de color personalizado (HSV + entrada HEX)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { customExpanded = !customExpanded }
+                    .padding(vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (customExpanded) "▾ Color personalizado (HSV / HEX)" else "▸ Color personalizado (HSV / HEX)",
+                    color = if (activePreset == null) EnduPalette.Accent else EnduPalette.TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (accentColorArgb != DEFAULT_APP_ACCENT_ARGB) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(EnduPalette.SurfaceHigh)
+                        .border(1.dp, EnduPalette.Outline, RoundedCornerShape(7.dp))
+                        .clickable { onSelectAccentArgb(DEFAULT_APP_ACCENT_ARGB) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "Azul por defecto",
+                        color = EnduPalette.TextSecondary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        if (customExpanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(EnduPalette.Background)
+                    .border(1.dp, EnduPalette.Outline, RoundedCornerShape(10.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Barra de espectro de tono + slider Hue
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Tono (Hue)", color = EnduPalette.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${hue.roundToInt()}°", color = EnduPalette.Accent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(rainbowBrush)
+                )
+                Slider(
+                    value = hue,
+                    onValueChange = { newHue ->
+                        hue = newHue
+                        val argb = hsvToOpaqueArgb(hue, saturation, brightness)
+                        hexInput = formatHexRgb(argb)
+                        hexError = false
+                        onSelectAccentArgb(argb)
+                    },
+                    valueRange = 0f..360f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = EnduPalette.Accent,
+                        activeTrackColor = EnduPalette.Accent,
+                        inactiveTrackColor = EnduPalette.SurfaceHigh
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Slider Saturación
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Saturación", color = EnduPalette.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${(saturation * 100f).roundToInt()}%", color = EnduPalette.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = saturation,
+                    onValueChange = { newSat ->
+                        saturation = newSat
+                        val argb = hsvToOpaqueArgb(hue, saturation, brightness)
+                        hexInput = formatHexRgb(argb)
+                        hexError = false
+                        onSelectAccentArgb(argb)
+                    },
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = EnduPalette.Accent,
+                        activeTrackColor = EnduPalette.Accent,
+                        inactiveTrackColor = EnduPalette.SurfaceHigh
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Slider Brillo (mínimo 35% para garantizar legibilidad en dark cockpit)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Brillo", color = EnduPalette.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${(brightness * 100f).roundToInt()}%", color = EnduPalette.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = brightness,
+                    onValueChange = { newVal ->
+                        brightness = newVal
+                        val argb = hsvToOpaqueArgb(hue, saturation, brightness)
+                        hexInput = formatHexRgb(argb)
+                        hexError = false
+                        onSelectAccentArgb(argb)
+                    },
+                    valueRange = 0.35f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = EnduPalette.Accent,
+                        activeTrackColor = EnduPalette.Accent,
+                        inactiveTrackColor = EnduPalette.SurfaceHigh
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Entrada directa HEX con vista previa de contraste
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = hexInput,
+                        onValueChange = { raw ->
+                            val filtered = raw.uppercase().filter { it == '#' || it in '0'..'9' || it in 'A'..'F' }.take(7)
+                            hexInput = filtered
+                            val parsed = parseHexRgb(filtered)
+                            if (parsed != null) {
+                                hexError = false
+                                val (h, s, v) = argbToHsv(parsed)
+                                hue = h
+                                saturation = s
+                                brightness = v.coerceIn(0.35f, 1f)
+                                onSelectAccentArgb(parsed)
+                            } else {
+                                hexError = filtered.isNotEmpty()
+                            }
+                        },
+                        singleLine = true,
+                        isError = hexError,
+                        label = { Text("Código HEX", fontSize = 11.sp) },
+                        placeholder = { Text("#0A84FF", fontSize = 12.sp) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = EnduPalette.Accent,
+                            unfocusedBorderColor = EnduPalette.Outline,
+                            focusedTextColor = EnduPalette.TextPrimary,
+                            unfocusedTextColor = EnduPalette.TextPrimary,
+                            cursorColor = EnduPalette.Accent,
+                            focusedLabelColor = EnduPalette.Accent,
+                            unfocusedLabelColor = EnduPalette.TextMuted,
+                            errorBorderColor = EnduPalette.Danger,
+                            errorLabelColor = EnduPalette.Danger
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    // Botón muestra de contraste sobre el color activo
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(EnduPalette.Accent)
+                            .padding(horizontal = 14.dp)
+                    ) {
+                        Text(
+                            text = "Botón",
+                            color = EnduPalette.OnAccent,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (hexError) {
+                    Text(
+                        text = "Introduce 6 dígitos hexadecimales válidos (ej. #0A84FF)",
+                        color = EnduPalette.Danger,
+                        fontSize = 10.5.sp
+                    )
+                } else {
+                    Text(
+                        text = "Las alertas de seguridad (SOS rojo, avería naranja, avisos amarillo y OK verde) mantienen siempre su color fijo.",
+                        color = EnduPalette.TextMuted,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1004,6 +1400,46 @@ private fun SupportBugReportSectionCard(
             }
             Text(
                 text = "Abrir →",
+                color = EnduPalette.Accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(EnduPalette.SurfaceHigh)
+                .clickable { PlatformAppUpdater.openExternalUrl(ENDULINK_PRIVACY_POLICY_URL) }
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                InfoCircleIcon(color = EnduPalette.Accent, size = 18.dp)
+                Column {
+                    Text(
+                        text = "Política de privacidad",
+                        color = EnduPalette.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Uso de ubicación GPS, cámara QR, pantalla TFT y grupos",
+                        color = EnduPalette.TextMuted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            Text(
+                text = "Web ↗",
                 color = EnduPalette.Accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
