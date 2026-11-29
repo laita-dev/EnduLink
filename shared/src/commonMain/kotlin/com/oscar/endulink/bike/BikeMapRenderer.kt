@@ -5,6 +5,7 @@ import com.oscar.endulink.group.GroupMember
 import com.oscar.endulink.platform.RiderTelemetry
 import com.oscar.endulink.platform.TftPhoneNotification
 import com.oscar.endulink.tiles.MapLayer
+import com.oscar.endulink.tiles.TileMath
 import com.oscar.endulink.tiles.TileStore
 import com.oscar.endulink.trail.GPXRoute
 import com.oscar.endulink.trail.GPXWaypoint
@@ -14,6 +15,10 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 internal fun currentTftClockHm(): String {
     val local = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
@@ -64,7 +69,8 @@ data class BikeMapConfig(
     val showWaypointLabelsOnTft: Boolean = true,
     val gpxOffTrackThresholdMeters: Int = 35,
     val trackStrokeScale: Float = 1.0f,
-    val showTrackDirectionArrows: Boolean = true
+    val showTrackDirectionArrows: Boolean = true,
+    val showWaypointsOnTft: Boolean = true
 ) {
     fun resolveEffectiveZoom(speedKmh: Double): Int {
         if (!autoZoomBySpeed) return zoom.coerceIn(5, 18)
@@ -84,7 +90,10 @@ data class WifiSnapshot(
     val ssid: String? = null,
     val interfaceName: String? = null
 ) {
-    fun isLikelyBikeWifi(savedQr: BikeQr? = null): Boolean {
+    fun isLikelyBikeWifi(savedQr: BikeQr? = null, knownBikeGateway: String? = null): Boolean {
+        if (!knownBikeGateway.isNullOrBlank() && gatewayCandidateIP == knownBikeGateway) {
+            return true
+        }
         if (gatewayCandidateIP == "192.168.43.1" ||
             gatewayCandidateIP == "192.168.49.1" ||
             gatewayCandidateIP == "192.168.169.1" ||
@@ -111,6 +120,145 @@ data class WifiSnapshot(
 
 expect fun getWifiSnapshot(): WifiSnapshot?
 
+data class TftProjectedWaypoint(
+    val waypoint: GPXWaypoint,
+    val screenX: Float,
+    val screenY: Float,
+    val colorArgb: Long,
+    val isUserWaypoint: Boolean,
+    val showLabel: Boolean
+)
+
+/**
+ * Proyección y selección unificada (Android + iOS) de waypoints para la pantalla TFT.
+ * Proyecta directamente al espacio real de pantalla (evitando recortes al circular en E/O)
+ * y prioriza siempre los waypoints propios del usuario frente a tracks GPX densos.
+ */
+object TftWaypointLayout {
+
+    fun waypointColorArgb(symbol: String?): Long {
+        val sym = symbol?.lowercase().orEmpty()
+        return when {
+            sym.contains("danger") || sym.contains("hazard") || sym.contains("alert") -> 0xFFFF1744L
+            sym.contains("gate") || sym.contains("obstacle") -> 0xFFFF9800L
+            sym.contains("rock") -> 0xFFFF5722L
+            sym.contains("water") || sym.contains("fountain") -> 0xFF00E5FFL
+            sym.contains("fuel") || sym.contains("gas") -> 0xFF00E676L
+            sym.contains("camp") -> 0xFFAB47BCL
+            else -> 0xFFFFC107L
+        }
+    }
+
+    fun projectPoint(
+        coord: GeoCoord,
+        mapCenter: GeoCoord,
+        zoom: Int,
+        tileSizePx: Float,
+        mapHeadingDeg: Double,
+        anchorX: Float,
+        anchorY: Float
+    ): Pair<Float, Float> {
+        val (centerFracX, centerFracY) = TileMath.latLonToFractionalTile(
+            mapCenter.latitude,
+            mapCenter.longitude,
+            zoom
+        )
+        val (fx, fy) = TileMath.latLonToFractionalTile(coord.latitude, coord.longitude, zoom)
+        val lx = (fx - centerFracX) * tileSizePx
+        val ly = (fy - centerFracY) * tileSizePx
+        val rad = -mapHeadingDeg * PI / 180.0
+        val cosR = cos(rad)
+        val sinR = sin(rad)
+        val sx = (anchorX + (lx * cosR - ly * sinR)).toFloat()
+        val sy = (anchorY + (lx * sinR + ly * cosR)).toFloat()
+        return sx to sy
+    }
+
+    fun computeWaypoints(
+        userWaypoints: List<GPXWaypoint>,
+        routeWaypoints: List<GPXWaypoint>,
+        mapCenter: GeoCoord,
+        zoom: Int,
+        tileSizePx: Float,
+        mapHeadingDeg: Double,
+        anchorX: Float,
+        anchorY: Float,
+        width: Float,
+        height: Float,
+        scale: Float,
+        showLabels: Boolean,
+        maxPins: Int = 60,
+        maxLabels: Int = 20
+    ): List<TftProjectedWaypoint> {
+        if (userWaypoints.isEmpty() && routeWaypoints.isEmpty()) return emptyList()
+
+        val (centerFracX, centerFracY) = TileMath.latLonToFractionalTile(
+            mapCenter.latitude,
+            mapCenter.longitude,
+            zoom
+        )
+        val rad = -mapHeadingDeg * PI / 180.0
+        val cosR = cos(rad)
+        val sinR = sin(rad)
+        val margin = 44f * scale
+
+        val result = ArrayList<TftProjectedWaypoint>(minOf(maxPins, userWaypoints.size + routeWaypoints.size))
+        val seenIds = HashSet<String>(userWaypoints.size + routeWaypoints.size)
+        val seenCoords = ArrayList<Pair<Double, Double>>(minOf(maxPins, userWaypoints.size + routeWaypoints.size))
+        val labelPositions = ArrayList<Pair<Float, Float>>(maxLabels)
+        var labelCount = 0
+
+        fun processList(list: List<GPXWaypoint>, isUser: Boolean) {
+            for (wpt in list) {
+                if (result.size >= maxPins) break
+                if (wpt.id.isNotBlank() && !seenIds.add(wpt.id)) continue
+                val duplicateCoord = seenCoords.any { (lat, lon) ->
+                    abs(lat - wpt.latitude) < 1e-6 && abs(lon - wpt.longitude) < 1e-6
+                }
+                if (duplicateCoord) continue
+
+                val (fx, fy) = TileMath.latLonToFractionalTile(wpt.latitude, wpt.longitude, zoom)
+                val lx = (fx - centerFracX) * tileSizePx
+                val ly = (fy - centerFracY) * tileSizePx
+                val sx = (anchorX + (lx * cosR - ly * sinR)).toFloat()
+                val sy = (anchorY + (lx * sinR + ly * cosR)).toFloat()
+
+                if (sx !in -margin..(width + margin) || sy !in -margin..(height + margin)) continue
+
+                seenCoords.add(wpt.latitude to wpt.longitude)
+
+                var drawLabel = false
+                if (showLabels && labelCount < maxLabels && wpt.name.isNotBlank()) {
+                    val overlaps = labelPositions.any { (px, py) ->
+                        abs(px - sx) < 88f * scale && abs(py - sy) < 26f * scale
+                    }
+                    if (!overlaps) {
+                        drawLabel = true
+                        labelPositions.add(sx to sy)
+                        labelCount++
+                    }
+                }
+
+                result.add(
+                    TftProjectedWaypoint(
+                        waypoint = wpt,
+                        screenX = sx,
+                        screenY = sy,
+                        colorArgb = waypointColorArgb(wpt.symbol),
+                        isUserWaypoint = isUser,
+                        showLabel = drawLabel
+                    )
+                )
+            }
+        }
+
+        // Prioridad 1: waypoints propios del usuario; Prioridad 2: waypoints del track GPX
+        processList(userWaypoints, isUser = true)
+        processList(routeWaypoints, isUser = false)
+        return result
+    }
+}
+
 /**
  * Renderizador de mapa y HUD dedicado e independiente para la pantalla de la moto (TFT EasyConn / Carbit).
  * Funciona de manera autónoma al móvil, exactamente como `BikeMapCanvas.swift` en iOS.
@@ -135,7 +283,8 @@ expect class BikeMapRenderer(tileStore: TileStore) {
         groupActiveCount: Int = 0,
         activeNotification: TftPhoneNotification? = null,
         gpxOffTrackTarget: GeoCoord? = null,
-        gpxOffTrackMeters: Double? = null
+        gpxOffTrackMeters: Double? = null,
+        destinationPin: GeoCoord? = null
     ): ByteArray?
 
     fun renderBgraInts(
@@ -157,7 +306,8 @@ expect class BikeMapRenderer(tileStore: TileStore) {
         groupActiveCount: Int = 0,
         activeNotification: TftPhoneNotification? = null,
         gpxOffTrackTarget: GeoCoord? = null,
-        gpxOffTrackMeters: Double? = null
+        gpxOffTrackMeters: Double? = null,
+        destinationPin: GeoCoord? = null
     ): IntArray?
 
     fun renderPreview(
@@ -179,6 +329,7 @@ expect class BikeMapRenderer(tileStore: TileStore) {
         groupActiveCount: Int = 0,
         activeNotification: TftPhoneNotification? = null,
         gpxOffTrackTarget: GeoCoord? = null,
-        gpxOffTrackMeters: Double? = null
+        gpxOffTrackMeters: Double? = null,
+        destinationPin: GeoCoord? = null
     ): ImageBitmap?
 }

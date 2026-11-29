@@ -35,3 +35,9 @@ expect fun connectToBikeWifi(
  */
 expect fun nudgeBikeWifiReconnect(ssid: String, password: String)
 
+/**
+ * Registra un listener de cambios en la interfaz Wi-Fi del dispositivo (conexión, IP nueva o pérdida)
+ * para despertar la reconexión automática en cuanto reaparece la pantalla de la moto.
+ */
+expect fun setPlatformWifiChangeListener(onChanged: () -> Unit)
+

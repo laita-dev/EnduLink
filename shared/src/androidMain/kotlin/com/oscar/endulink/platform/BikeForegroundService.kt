@@ -19,13 +19,17 @@ class BikeForegroundService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var isHighPower: Boolean = true
 
     companion object {
         const val CHANNEL_ID = "endulink_bike_service"
         const val NOTIFICATION_ID = 10920
+        const val EXTRA_HIGH_POWER = "high_power"
 
-        fun start(context: Context) {
-            val intent = Intent(context, BikeForegroundService::class.java)
+        fun start(context: Context, highPower: Boolean = true) {
+            val intent = Intent(context, BikeForegroundService::class.java).apply {
+                putExtra(EXTRA_HIGH_POWER, highPower)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -39,23 +43,34 @@ class BikeForegroundService : Service() {
         }
     }
 
+    private fun buildNotification(highPower: Boolean) = NotificationCompat.Builder(this, CHANNEL_ID)
+        .setContentTitle("EnduLink")
+        .setContentText(
+            if (highPower) {
+                "Navegación y conexión con la moto activa"
+            } else {
+                "En espera de reconexión automática con la moto"
+            }
+        )
+        .setSmallIcon(android.R.drawable.ic_menu_compass)
+        .setOngoing(true)
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .build()
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
 
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("EnduLink")
-            .setContentText("Navegación y conexión con la moto activa")
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+        val notification = buildNotification(highPower = true)
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val hasLocation = ContextCompat.checkSelfPermission(
                     this,
                     Manifest.permission.ACCESS_FINE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
                 ) == PackageManager.PERMISSION_GRANTED
 
                 var fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
@@ -70,20 +85,58 @@ class BikeForegroundService : Service() {
             e.printStackTrace()
         }
 
-        // WakeLock para CPU continua con móvil bloqueado
-        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
-        wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "endulink:keepalive")
-        wakeLock?.acquire(8 * 60 * 60 * 1000L) // 8 horas máximo
-
-        // WifiLock de alto rendimiento
-        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        @Suppress("DEPRECATION")
-        wifiLock = wifiManager?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "endulink:wifilock")
-        wifiLock?.acquire()
+        applyPowerMode(highPower = true, updateNotification = false)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val requestedHighPower = intent?.getBooleanExtra(EXTRA_HIGH_POWER, true) ?: true
+        if (requestedHighPower != isHighPower) {
+            applyPowerMode(highPower = requestedHighPower, updateNotification = true)
+        }
         return START_NOT_STICKY
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyPowerMode(highPower: Boolean, updateNotification: Boolean) {
+        isHighPower = highPower
+        if (highPower) {
+            if (wakeLock == null) {
+                val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "endulink:keepalive")
+            }
+            try {
+                if (wakeLock?.isHeld != true) {
+                    wakeLock?.acquire(8 * 60 * 60 * 1000L) // 8 horas máximo
+                }
+            } catch (_: Exception) {}
+
+            if (wifiLock == null) {
+                val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiLock = wifiManager?.createWifiLock(lockMode, "endulink:wifilock")
+            }
+            try {
+                if (wifiLock?.isHeld != true) {
+                    wifiLock?.acquire()
+                }
+            } catch (_: Exception) {}
+        } else {
+            try {
+                if (wakeLock?.isHeld == true) wakeLock?.release()
+                if (wifiLock?.isHeld == true) wifiLock?.release()
+            } catch (_: Exception) {}
+        }
+
+        if (updateNotification) {
+            try {
+                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                manager?.notify(NOTIFICATION_ID, buildNotification(highPower))
+            } catch (_: Exception) {}
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

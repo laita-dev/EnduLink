@@ -9,7 +9,8 @@ data class TrackProgress(
     val projectedCoordinate: GeoCoord,
     val reconnectCoordinate: GeoCoord,
     val bearingToReconnectDeg: Double,
-    val bearingToNearestDeg: Double = bearingToReconnectDeg
+    val bearingToNearestDeg: Double = bearingToReconnectDeg,
+    val routeId: String = ""
 )
 
 data class CrowFliesDirectHeading(
@@ -54,13 +55,13 @@ object RouteNavigator {
     ): TrackProgress {
         val pts = route.points
         if (pts.isEmpty()) {
-            return TrackProgress(0, 0.0, 0.0, coord, coord, 0.0)
+            return TrackProgress(0, 0.0, 0.0, coord, coord, 0.0, routeId = route.id)
         }
         if (pts.size == 1) {
             val p = pts[0].coordinate
             val d = coord.distanceTo(p)
             val brg = compassBearing(coord, p)
-            return TrackProgress(0, d, 0.0, p, p, brg)
+            return TrackProgress(0, d, 0.0, p, p, brg, routeId = route.id)
         }
 
         val metersLat = METERS_PER_DEG_LAT
@@ -153,8 +154,44 @@ object RouteNavigator {
             projectedCoordinate = projCoord,
             reconnectCoordinate = reconnectCoord,
             bearingToReconnectDeg = bearing,
-            bearingToNearestDeg = bearingToNearest
+            bearingToNearestDeg = bearingToNearest,
+            routeId = route.id
         )
+    }
+
+    /**
+     * Recorta la polilínea de una ruta o enlace no-GPX para conservar únicamente el tramo restante
+     * desde la proyección actual del piloto (`projectedCoordinate`) hasta el destino.
+     */
+    fun trimRemainingCoordinates(
+        coordinates: List<GeoCoord>,
+        progress: TrackProgress?,
+        expectedRouteId: String? = null
+    ): List<GeoCoord> {
+        if (coordinates.size < 2 || progress == null) return coordinates
+        if (expectedRouteId != null && progress.routeId.isNotEmpty() && progress.routeId != expectedRouteId) {
+            return coordinates
+        }
+
+        val segIdx = progress.nearestIndex.coerceIn(0, coordinates.lastIndex - 1)
+        var startNext = segIdx + 1
+        if (startNext < coordinates.lastIndex &&
+            progress.projectedCoordinate.distanceTo(coordinates[startNext]) < 0.5
+        ) {
+            startNext++
+        }
+
+        val remainingCount = (coordinates.size - startNext) + 1
+        if (remainingCount < 2) {
+            return listOf(progress.projectedCoordinate, coordinates.last())
+        }
+
+        val result = ArrayList<GeoCoord>(remainingCount)
+        result.add(progress.projectedCoordinate)
+        for (i in startNext..coordinates.lastIndex) {
+            result.add(coordinates[i])
+        }
+        return result
     }
 
     private fun advanceAlongTrack(

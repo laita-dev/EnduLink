@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -155,22 +156,41 @@ internal object AndroidBikeWifiConnector {
     var lastSuggestedSsid: String? = null
     @Volatile
     var lastSuggestedPass: String? = null
+    @Volatile
+    var lastSuggestionRefreshMs: Long = 0L
+    @Volatile
+    var onWifiChanged: (() -> Unit)? = null
 
     fun ensurePassiveWifiMonitor(cm: ConnectivityManager) {
         if (passiveMonitorRegistered) return
         try {
+            // IMPORTANTE: eliminar NET_CAPABILITY_INTERNET para recibir eventos de Wi-Fi
+            // de pantallas de moto (Carbit / EasyConn) que no tienen salida a Internet.
             val req = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .build()
             cm.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     AndroidSocketBinder.wifiNetwork = network
+                    try {
+                        cm.getLinkProperties(network)?.let { AndroidSocketBinder.wifiNetworks[network] = it }
+                    } catch (_: Exception) {}
+                    onWifiChanged?.invoke()
+                }
+
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    AndroidSocketBinder.wifiNetwork = network
+                    AndroidSocketBinder.wifiNetworks[network] = linkProperties
+                    onWifiChanged?.invoke()
                 }
 
                 override fun onLost(network: Network) {
+                    AndroidSocketBinder.wifiNetworks.remove(network)
                     if (AndroidSocketBinder.wifiNetwork == network) {
-                        AndroidSocketBinder.wifiNetwork = null
+                        AndroidSocketBinder.wifiNetwork = AndroidSocketBinder.wifiNetworks.keys.firstOrNull()
                     }
+                    onWifiChanged?.invoke()
                 }
             })
             passiveMonitorRegistered = true
@@ -184,8 +204,18 @@ internal object AndroidBikeWifiConnector {
                 cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
             }
             AndroidSocketBinder.wifiNetwork = activeWifi
+            if (activeWifi != null) {
+                cm.getLinkProperties(activeWifi)?.let { AndroidSocketBinder.wifiNetworks[activeWifi] = it }
+            }
         } catch (_: Exception) {}
     }
+}
+
+actual fun setPlatformWifiChangeListener(onChanged: () -> Unit) {
+    AndroidBikeWifiConnector.onWifiChanged = onChanged
+    val ctx = AndroidAppContext.appContext ?: AndroidBikeKeysStorage.appContext ?: return
+    val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+    AndroidBikeWifiConnector.ensurePassiveWifiMonitor(cm)
 }
 
 @Suppress("DEPRECATION")
@@ -244,6 +274,7 @@ actual fun connectToBikeWifi(
             val suggestionBuilder = WifiNetworkSuggestion.Builder()
                 .setSsid(cleanSsid)
                 .setIsAppInteractionRequired(false)
+                .setPriority(100)
             if (password.isNotEmpty()) {
                 suggestionBuilder.setWpa2Passphrase(password)
             }
@@ -255,6 +286,7 @@ actual fun connectToBikeWifi(
             wifiManager.addNetworkSuggestions(listOf(built))
             AndroidBikeWifiConnector.lastSuggestedSsid = cleanSsid
             AndroidBikeWifiConnector.lastSuggestedPass = password
+            AndroidBikeWifiConnector.lastSuggestionRefreshMs = System.currentTimeMillis()
             try {
                 wifiManager.startScan()
             } catch (_: Exception) {}
@@ -334,12 +366,15 @@ actual fun nudgeBikeWifiReconnect(ssid: String, password: String) {
     if (wifiManager != null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                if (AndroidBikeWifiConnector.lastSuggestedSsid != cleanSsid ||
-                    AndroidBikeWifiConnector.lastSuggestedPass != password
-                ) {
+                val now = System.currentTimeMillis()
+                val shouldRefreshSuggestion = AndroidBikeWifiConnector.lastSuggestedSsid != cleanSsid ||
+                    AndroidBikeWifiConnector.lastSuggestedPass != password ||
+                    (now - AndroidBikeWifiConnector.lastSuggestionRefreshMs) >= 25_000L
+                if (shouldRefreshSuggestion) {
                     val suggestionBuilder = WifiNetworkSuggestion.Builder()
                         .setSsid(cleanSsid)
                         .setIsAppInteractionRequired(false)
+                        .setPriority(100)
                     if (password.isNotEmpty()) {
                         suggestionBuilder.setWpa2Passphrase(password)
                     }
@@ -350,6 +385,7 @@ actual fun nudgeBikeWifiReconnect(ssid: String, password: String) {
                     wifiManager.addNetworkSuggestions(listOf(built))
                     AndroidBikeWifiConnector.lastSuggestedSsid = cleanSsid
                     AndroidBikeWifiConnector.lastSuggestedPass = password
+                    AndroidBikeWifiConnector.lastSuggestionRefreshMs = now
                 }
             } catch (_: Exception) {}
             try {
@@ -493,7 +529,7 @@ private fun AndroidQrScannerDialog(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Máscara oscura con recorte central + esquinas de enfoque naranjas
+            // Máscara oscura con recorte central + esquinas de enfoque azules
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val boxSize = (size.minDimension * 0.64f).coerceIn(210.dp.toPx(), 290.dp.toPx())
                 val left = (size.width - boxSize) / 2f
@@ -517,7 +553,7 @@ private fun AndroidQrScannerDialog(
                     style = Stroke(width = 1.5.dp.toPx())
                 )
 
-                // Esquinas de enfoque en naranja EnduLink
+                // Esquinas de enfoque en azul EnduLink
                 val accent = EnduPalette.Accent
                 val len = 28.dp.toPx()
                 val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -607,7 +643,7 @@ private fun AndroidQrScannerDialog(
                     ) {
                         Text(
                             text = if (torchEnabled) "Linterna ON" else "Linterna",
-                            color = Color.White,
+                            color = if (torchEnabled) EnduPalette.OnAccent else Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )

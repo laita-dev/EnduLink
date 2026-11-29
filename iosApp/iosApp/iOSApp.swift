@@ -5,6 +5,7 @@ import VideoToolbox
 import CoreMedia
 import CoreVideo
 import AVFoundation
+import Network
 import NetworkExtension
 import QuartzCore
 import UIKit
@@ -711,6 +712,23 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     private let reticleLayer = CAShapeLayer()
     private let torchButton = UIButton(type: .system)
 
+    private var currentAccentColor: UIColor {
+        let argb = UInt64(bitPattern: MainViewControllerKt.currentAppAccentArgb())
+        let r = CGFloat((argb >> 16) & 0xFF) / 255.0
+        let g = CGFloat((argb >> 8) & 0xFF) / 255.0
+        let b = CGFloat(argb & 0xFF) / 255.0
+        return UIColor(red: r, green: g, blue: b, alpha: 1.0)
+    }
+
+    private var currentOnAccentColor: UIColor {
+        let argb = UInt64(bitPattern: MainViewControllerKt.currentAppAccentArgb())
+        let r = Double((argb >> 16) & 0xFF) / 255.0
+        let g = Double((argb >> 8) & 0xFF) / 255.0
+        let b = Double(argb & 0xFF) / 255.0
+        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        return lum > 0.62 ? UIColor(red: 0.039, green: 0.055, blue: 0.078, alpha: 1.0) : .white
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .dark
@@ -728,7 +746,7 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         view.addSubview(dimOverlayView)
 
         reticleLayer.fillColor = UIColor.clear.cgColor
-        reticleLayer.strokeColor = UIColor(red: 1.0, green: 0.42, blue: 0.0, alpha: 1.0).cgColor
+        reticleLayer.strokeColor = currentAccentColor.cgColor
         reticleLayer.lineWidth = 3.0
         view.layer.addSublayer(reticleLayer)
 
@@ -861,7 +879,7 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         let manualButton = UIButton(
             configuration: makePillConfiguration(
                 title: manualButtonTitle,
-                foregroundColor: UIColor(red: 1.0, green: 0.42, blue: 0.0, alpha: 1.0),
+                foregroundColor: currentAccentColor,
                 backgroundColor: UIColor.black.withAlphaComponent(0.72),
                 borderColor: UIColor.white.withAlphaComponent(0.25),
                 cornerRadius: 12,
@@ -987,10 +1005,10 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
             isTorchOn = enabled
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
-                let accent = UIColor(red: 1.0, green: 0.42, blue: 0.0, alpha: 1.0)
+                let accent = self.currentAccentColor
                 self.torchButton.configuration = self.makePillConfiguration(
                     title: enabled ? "Linterna ON" : "Linterna",
-                    foregroundColor: .white,
+                    foregroundColor: enabled ? self.currentOnAccentColor : .white,
                     backgroundColor: enabled ? accent : UIColor.black.withAlphaComponent(0.6),
                     borderColor: enabled ? accent : UIColor.white.withAlphaComponent(0.2),
                     cornerRadius: 16,
@@ -1157,6 +1175,43 @@ final class IosQrScannerBridgeImpl: NSObject, IosQrScannerBridge {
         }
     }
 
+    private static let nudgeLock = NSLock()
+    private static var lastNudgeAtBySsid: [String: Date] = [:]
+
+    func nudgeWifiReconnect(ssid: String, password: String) {
+        let cleanSsid = ssid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanSsid.isEmpty else { return }
+
+        DispatchQueue.main.async {
+            // Nunca lanzar NEHotspotConfigurationManager.apply() con la app en segundo plano
+            // para evitar bloqueos o diálogos invisibles con el móvil en el bolsillo.
+            guard UIApplication.shared.applicationState == .active else { return }
+
+            Self.nudgeLock.lock()
+            let now = Date()
+            if let last = Self.lastNudgeAtBySsid[cleanSsid], now.timeIntervalSince(last) < 45.0 {
+                Self.nudgeLock.unlock()
+                return
+            }
+            Self.lastNudgeAtBySsid[cleanSsid] = now
+            Self.nudgeLock.unlock()
+
+            NEHotspotConfigurationManager.shared.getConfiguredSSIDs { ssids in
+                guard ssids.contains(cleanSsid) else { return }
+                let config = password.isEmpty
+                    ? NEHotspotConfiguration(ssid: cleanSsid)
+                    : NEHotspotConfiguration(ssid: cleanSsid, passphrase: password, isWEP: false)
+                config.joinOnce = false
+                NEHotspotConfigurationManager.shared.apply(config) { error in
+                    if error == nil {
+                        IosWifiBridgeImpl.recordAssociatedBikeSsid(cleanSsid)
+                        MainViewControllerKt.onIosWifiPathChanged()
+                    }
+                }
+            }
+        }
+    }
+
     private static func presentScanner(
         from presenter: UIViewController,
         title: String,
@@ -1265,6 +1320,31 @@ final class TftNotificationBridgeDelegate: NSObject, UNUserNotificationCenterDel
     }
 }
 
+final class IosWifiPathMonitor {
+    static let shared = IosWifiPathMonitor()
+    private let monitor = NWPathMonitor(requiredInterfaceType: .wifi)
+    private let queue = DispatchQueue(label: "com.oscar.endulink.wifipath")
+    private var started = false
+
+    func start() {
+        guard !started else { return }
+        started = true
+        monitor.pathUpdateHandler = { path in
+            if path.status == .satisfied {
+                NEHotspotNetwork.fetchCurrent { network in
+                    if let ssid = network?.ssid, !ssid.isEmpty {
+                        IosWifiBridgeImpl.recordAssociatedBikeSsid(ssid)
+                    }
+                    MainViewControllerKt.onIosWifiPathChanged()
+                }
+            } else {
+                MainViewControllerKt.onIosWifiPathChanged()
+            }
+        }
+        monitor.start(queue: queue)
+    }
+}
+
 @main
 struct iOSApp: App {
     init() {
@@ -1277,6 +1357,7 @@ struct iOSApp: App {
         IosWifiBridgeHolder.shared.bridge = IosWifiBridgeImpl()
         IosQrScannerBridgeHolder.shared.bridge = IosQrScannerBridgeImpl()
         IosLanNetworkBridgeHolder.shared.bridge = IosLanNetworkBridgeImpl()
+        IosWifiPathMonitor.shared.start()
         UNUserNotificationCenter.current().delegate = TftNotificationBridgeDelegate.shared
     }
 

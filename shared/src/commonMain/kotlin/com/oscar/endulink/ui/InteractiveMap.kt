@@ -11,10 +11,13 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -42,6 +45,7 @@ import com.oscar.endulink.group.RiderStatus
 import com.oscar.endulink.platform.RiderTelemetry
 import com.oscar.endulink.tiles.*
 import com.oscar.endulink.trail.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -53,7 +57,6 @@ fun InteractiveMap(
     layer: MapLayer,
     zoom: Double,
     center: GeoCoord,
-    heading: Double,
     rider: RiderTelemetry,
     activeRoute: GPXRoute?,
     secondaryRoutes: List<GPXRoute>,
@@ -100,7 +103,92 @@ fun InteractiveMap(
     val groupLabelLayoutCache = remember(mapFontScale) { HashMap<String, TextLayoutResult>() }
     val routeDrawPath = remember { Path() }
     val chevronDrawPath = remember { Path() }
+    val riderArrowPath = remember { Path() }
     val edgeHitTargets = remember { mutableListOf<MobileGroupEdgeHitTarget>() }
+
+    // Estados de rotación leídos ÚNICAMENTE en fase de dibujado (Canvas) -> 0 recomposiciones de App/HUD/Mapa al girar
+    val animatedMapHeadingState = remember { mutableFloatStateOf(controller.mapHeading.value.toFloat()) }
+    val animatedRiderHeadingState = remember {
+        val initialRiderHeading = if (controller.hasLiveHeading) {
+            controller.liveHeading.value
+        } else {
+            controller.riderTelemetry.value.headingDegrees
+        }
+        mutableFloatStateOf(initialRiderHeading.toFloat())
+    }
+
+    LaunchedEffect(controller) {
+        val wakeSignal = Channel<Unit>(Channel.CONFLATED)
+        launch {
+            controller.mapHeading.collect { wakeSignal.trySend(Unit) }
+        }
+        launch {
+            controller.liveHeading.collect { wakeSignal.trySend(Unit) }
+        }
+        launch {
+            controller.followMode.collect { wakeSignal.trySend(Unit) }
+        }
+
+        for (signal in wakeSignal) {
+            var lastFrameNanos = 0L
+            while (true) {
+                val targetMap = controller.mapHeading.value.toFloat()
+                val targetRider = if (controller.hasLiveHeading) {
+                    controller.liveHeading.value.toFloat()
+                } else {
+                    controller.riderTelemetry.value.headingDegrees.toFloat()
+                }
+                val isFreeMode = controller.followMode.value == MapFollowMode.FREE
+                if (isFreeMode) {
+                    // En rotación manual con dos dedos, respuesta inmediata sin inercia
+                    animatedMapHeadingState.floatValue = targetMap
+                }
+
+                val mapDiffBefore = if (isFreeMode) 0f else shortestAngleDeltaDeg(animatedMapHeadingState.floatValue, targetMap)
+                val riderDiffBefore = shortestAngleDeltaDeg(animatedRiderHeadingState.floatValue, targetRider)
+                if (abs(mapDiffBefore) <= 0.05f && abs(riderDiffBefore) <= 0.05f) {
+                    animatedMapHeadingState.floatValue = targetMap
+                    animatedRiderHeadingState.floatValue = targetRider
+                    break
+                }
+
+                val frameNanos = withFrameNanos { it }
+                val dtSec = if (lastFrameNanos == 0L) {
+                    1f / 60f
+                } else {
+                    ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                }
+                lastFrameNanos = frameNanos
+
+                val factor = 1f - exp(-dtSec / 0.065f)
+                val latestMapTarget = controller.mapHeading.value.toFloat()
+                val latestRiderTarget = if (controller.hasLiveHeading) {
+                    controller.liveHeading.value.toFloat()
+                } else {
+                    controller.riderTelemetry.value.headingDegrees.toFloat()
+                }
+
+                if (controller.followMode.value == MapFollowMode.FREE) {
+                    animatedMapHeadingState.floatValue = latestMapTarget
+                } else {
+                    val mDiff = shortestAngleDeltaDeg(animatedMapHeadingState.floatValue, latestMapTarget)
+                    animatedMapHeadingState.floatValue = if (abs(mDiff) <= 0.05f) {
+                        latestMapTarget
+                    } else {
+                        ((animatedMapHeadingState.floatValue + mDiff * factor) % 360f + 360f) % 360f
+                    }
+                }
+
+                val rDiff = shortestAngleDeltaDeg(animatedRiderHeadingState.floatValue, latestRiderTarget)
+                animatedRiderHeadingState.floatValue = if (abs(rDiff) <= 0.05f) {
+                    latestRiderTarget
+                } else {
+                    ((animatedRiderHeadingState.floatValue + rDiff * factor) % 360f + 360f) % 360f
+                }
+            }
+        }
+    }
+
     val currentOnSelectWaypoint by rememberUpdatedState(onSelectWaypoint)
     val currentOnSelectRoute by rememberUpdatedState(onSelectRoute)
     val currentOnSelectGroupMember by rememberUpdatedState(onSelectGroupMember)
@@ -116,11 +204,11 @@ fun InteractiveMap(
 
     Box(modifier = modifier.fillMaxSize()) {
         if (useNativeBackdrop) {
-            NativeMapBackdrop(
+            AnimatedNativeMapBackdrop(
                 layer = layer,
                 center = center,
                 zoom = zoom,
-                heading = heading,
+                headingProvider = { animatedMapHeadingState.floatValue },
                 baseTilePoints = baseTilePoints,
                 modifier = Modifier.fillMaxSize()
             )
@@ -287,6 +375,8 @@ fun InteractiveMap(
         val w = size.width
         val h = size.height
         val screenCenter = Offset(w / 2f, h / 2f)
+        val heading = animatedMapHeadingState.floatValue.toDouble()
+        val liveRiderAngle = animatedRiderHeadingState.floatValue
 
         // Fondo oscuro base (transparente cuando iOS muestra Apple Maps nativo debajo)
         if (!useNativeBackdrop) {
@@ -416,10 +506,12 @@ fun InteractiveMap(
             // 5. Ruta por carretera activa OSRM (Destino buscado)
             val activeRoad = roadOptions.getOrNull(selectedOptionIdx)
             if (activeRoad != null) {
+                val drawCoords = controller.remainingRoadCoordinates(activeRoad, trackProgress)
+                val isTrimmed = drawCoords !== activeRoad.coordinates
                 drawRoutePolyline(
-                    coords = activeRoad.coordinates,
-                    normX = activeRoad.asGPXRoute.normMercatorX,
-                    normY = activeRoad.asGPXRoute.normMercatorY,
+                    coords = drawCoords,
+                    normX = if (isTrimmed) null else activeRoad.asGPXRoute.normMercatorX,
+                    normY = if (isTrimmed) null else activeRoad.asGPXRoute.normMercatorY,
                     worldN = worldN,
                     centerFracX = centerFracX,
                     centerFracY = centerFracY,
@@ -433,17 +525,20 @@ fun InteractiveMap(
                     chevronPath = chevronDrawPath,
                     baseColor = EnduPalette.AccentBlue,
                     geoToScreen = ::geoToScreen,
-                    isSecondary = false
+                    isSecondary = false,
+                    drawStartEndpoint = !isTrimmed
                 )
             }
 
             // 6. Enlace activo por carretera al track GPX
             val curApproachRoad = approachRoad
             if (curApproachRoad != null) {
+                val drawCoords = controller.remainingRoadCoordinates(curApproachRoad, trackProgress)
+                val isTrimmed = drawCoords !== curApproachRoad.coordinates
                 drawRoutePolyline(
-                    coords = curApproachRoad.coordinates,
-                    normX = curApproachRoad.asGPXRoute.normMercatorX,
-                    normY = curApproachRoad.asGPXRoute.normMercatorY,
+                    coords = drawCoords,
+                    normX = if (isTrimmed) null else curApproachRoad.asGPXRoute.normMercatorX,
+                    normY = if (isTrimmed) null else curApproachRoad.asGPXRoute.normMercatorY,
                     worldN = worldN,
                     centerFracX = centerFracX,
                     centerFracY = centerFracY,
@@ -457,7 +552,8 @@ fun InteractiveMap(
                     chevronPath = chevronDrawPath,
                     baseColor = Color.Cyan,
                     geoToScreen = ::geoToScreen,
-                    isSecondary = false
+                    isSecondary = false,
+                    drawStartEndpoint = !isTrimmed
                 )
             }
 
@@ -631,7 +727,7 @@ fun InteractiveMap(
             // 15. Icono del Piloto con precisión GPS y Rumbo
             rider.coordinate?.let { riderCoord ->
                 val riderPos = geoToScreen(riderCoord)
-                drawRiderMarker(riderPos, rider)
+                drawRiderMarker(riderPos, rider, liveRiderAngle, riderArrowPath)
             }
         }
 
@@ -767,7 +863,8 @@ private fun DrawScope.drawRoutePolyline(
     isSecondary: Boolean,
     showArrows: Boolean = !isSecondary,
     drawEndpoints: Boolean = !isSecondary,
-    strokeScale: Float = 1.0f
+    strokeScale: Float = 1.0f,
+    drawStartEndpoint: Boolean = drawEndpoints
 ) {
     val hasNorm = normX != null && normY != null && normX.size == coords.size && normY.size == coords.size
     val count = coords.size
@@ -909,9 +1006,11 @@ private fun DrawScope.drawRoutePolyline(
 
         if (drawEndpoints) {
             // Inicio (Verde) y Fin (Rojo)
-            val startPos = Offset(startX, startY)
-            drawCircle(color = Color.Black, radius = 6.5.dp.toPx(), center = startPos)
-            drawCircle(color = EnduPalette.Success, radius = 5.dp.toPx(), center = startPos)
+            if (drawStartEndpoint) {
+                val startPos = Offset(startX, startY)
+                drawCircle(color = Color.Black, radius = 6.5.dp.toPx(), center = startPos)
+                drawCircle(color = EnduPalette.Success, radius = 5.dp.toPx(), center = startPos)
+            }
 
             val endPos = Offset(endX, endY)
             drawCircle(color = Color.Black, radius = 6.5.dp.toPx(), center = endPos)
@@ -1026,7 +1125,7 @@ private fun DrawScope.drawGroupMemberMarker(
     if (member.status.isAlert) {
         val alertColor = when (member.status) {
             RiderStatus.SOS -> EnduPalette.Danger
-            RiderStatus.MECHANICAL -> EnduPalette.Accent
+            RiderStatus.MECHANICAL -> EnduPalette.AlertOrange
             else -> EnduPalette.Warning
         }
         drawCircle(color = alertColor.copy(alpha = 0.28f), radius = 20.dp.toPx(), center = pos)
@@ -1229,7 +1328,7 @@ private fun DrawScope.drawMobileGroupEdgeIndicators(
         val m = ind.member
         val baseColor = when (m.status) {
             RiderStatus.SOS -> EnduPalette.Danger
-            RiderStatus.MECHANICAL -> EnduPalette.Accent
+            RiderStatus.MECHANICAL -> EnduPalette.AlertOrange
             RiderStatus.STOPPED_WAIT -> EnduPalette.Warning
             else -> Color(m.color.argb)
         }
@@ -1327,7 +1426,35 @@ private fun DrawScope.drawMobileGroupEdgeIndicators(
     }
 }
 
-private fun DrawScope.drawRiderMarker(pos: Offset, rider: RiderTelemetry) {
+@Composable
+private fun AnimatedNativeMapBackdrop(
+    layer: MapLayer,
+    center: GeoCoord,
+    zoom: Double,
+    headingProvider: () -> Float,
+    baseTilePoints: Double,
+    modifier: Modifier = Modifier
+) {
+    NativeMapBackdrop(
+        layer = layer,
+        center = center,
+        zoom = zoom,
+        heading = headingProvider().toDouble(),
+        baseTilePoints = baseTilePoints,
+        modifier = modifier
+    )
+}
+
+private fun shortestAngleDeltaDeg(fromDeg: Float, toDeg: Float): Float {
+    return ((toDeg - fromDeg + 540f) % 360f) - 180f
+}
+
+private fun DrawScope.drawRiderMarker(
+    pos: Offset,
+    rider: RiderTelemetry,
+    riderAngle: Float,
+    arrowPath: Path
+) {
     if (rider.horizontalAccuracyM in 1.0..50.0) {
         drawCircle(
             color = EnduPalette.AccentBlue.copy(alpha = 0.15f),
@@ -1337,20 +1464,18 @@ private fun DrawScope.drawRiderMarker(pos: Offset, rider: RiderTelemetry) {
     }
 
     // La escena completa ya está rotada por -heading, por lo que el rumbo en coordenadas
-    // locales de escena es directamente rider.headingDegrees (donde Y negativo es el Norte)
-    val riderAngle = rider.headingDegrees.toFloat()
+    // locales de escena es directamente riderAngle (donde Y negativo es el Norte)
     val tipLen = 13.dp.toPx()
     val wingW = 9.dp.toPx()
     val wingBack = 9.dp.toPx()
     val tailIn = 4.5.dp.toPx()
     rotate(degrees = riderAngle, pivot = pos) {
-        val arrowPath = Path().apply {
-            moveTo(pos.x, pos.y - tipLen)
-            lineTo(pos.x + wingW, pos.y + wingBack)
-            lineTo(pos.x, pos.y + tailIn)
-            lineTo(pos.x - wingW, pos.y + wingBack)
-            close()
-        }
+        arrowPath.reset()
+        arrowPath.moveTo(pos.x, pos.y - tipLen)
+        arrowPath.lineTo(pos.x + wingW, pos.y + wingBack)
+        arrowPath.lineTo(pos.x, pos.y + tailIn)
+        arrowPath.lineTo(pos.x - wingW, pos.y + wingBack)
+        arrowPath.close()
         drawPath(path = arrowPath, color = Color.Black, style = Stroke(width = 2.8.dp.toPx(), join = StrokeJoin.Round))
         drawPath(path = arrowPath, color = Color(0xFF, 0xD7, 0x00))
     }

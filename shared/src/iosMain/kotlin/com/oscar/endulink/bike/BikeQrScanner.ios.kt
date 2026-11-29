@@ -23,11 +23,25 @@ interface IosQrScannerBridge {
     )
     fun openSettings()
     fun connectToWifi(ssid: String, password: String, callback: IosWifiConnectCallback)
+    fun nudgeWifiReconnect(ssid: String, password: String)
 }
 
 object IosQrScannerBridgeHolder {
     @Volatile
     var bridge: IosQrScannerBridge? = null
+}
+
+internal object IosWifiChangeNotifier {
+    @Volatile
+    var listener: (() -> Unit)? = null
+
+    fun notifyChanged() {
+        listener?.invoke()
+    }
+}
+
+fun notifyIosWifiChanged() {
+    IosWifiChangeNotifier.notifyChanged()
 }
 
 @Composable
@@ -98,6 +112,11 @@ actual fun connectToBikeWifi(
 }
 
 actual fun nudgeBikeWifiReconnect(ssid: String, password: String) {
-    // En iOS, NEHotspotConfiguration con joinOnce = false ya queda guardado en el sistema;
-    // invocar apply() en segundo plano con el AP apagado abriría un diálogo modal bloqueante.
+    val cleanSsid = ssid.trim()
+    if (cleanSsid.isEmpty()) return
+    IosQrScannerBridgeHolder.bridge?.nudgeWifiReconnect(cleanSsid, password)
+}
+
+actual fun setPlatformWifiChangeListener(onChanged: () -> Unit) {
+    IosWifiChangeNotifier.listener = onChanged
 }

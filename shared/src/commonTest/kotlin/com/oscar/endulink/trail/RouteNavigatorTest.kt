@@ -2,6 +2,8 @@ package com.oscar.endulink.trail
 
 import com.oscar.endulink.bike.BikeMapConfig
 import com.oscar.endulink.bike.BikeQr
+import com.oscar.endulink.bike.TftWaypointLayout
+import com.oscar.endulink.bike.WifiSnapshot
 import com.oscar.endulink.tiles.TileMath
 import com.oscar.endulink.ui.PlaceSearchEngine
 import com.oscar.endulink.ui.findTappedRoute
@@ -303,6 +305,110 @@ class RouteNavigatorTest {
             waypoints = listOf(localWpt)
         )
         assertTrue(offlineResults.any { it.title.contains("Fuente Sierra Espadan") })
+    }
+
+    @Test
+    fun testTrimRemainingCoordinatesSlicesFromProjection() {
+        val coords = listOf(
+            GeoCoord(40.000, 0.000),
+            GeoCoord(40.010, 0.000),
+            GeoCoord(40.020, 0.000),
+            GeoCoord(40.030, 0.000)
+        )
+        val gpx = GPXRoute.fromCoordinates("Enlace", coords)
+        val rider = GeoCoord(40.015, 0.000)
+        val progress = RouteNavigator.calculateProgress(gpx, rider)
+
+        assertEquals(gpx.id, progress.routeId)
+        assertEquals(1, progress.nearestIndex)
+
+        val trimmed = RouteNavigator.trimRemainingCoordinates(
+            coordinates = coords,
+            progress = progress,
+            expectedRouteId = gpx.id
+        )
+        assertEquals(3, trimmed.size)
+        assertTrue(abs(trimmed.first().latitude - 40.015) < 0.0002)
+        assertEquals(coords[2], trimmed[1])
+        assertEquals(coords[3], trimmed[2])
+
+        // Si el routeId no coincide, devuelve la polilínea completa sin recortar
+        val untouched = RouteNavigator.trimRemainingCoordinates(
+            coordinates = coords,
+            progress = progress,
+            expectedRouteId = "otra_ruta_distinta"
+        )
+        assertEquals(coords, untouched)
+    }
+
+    @Test
+    fun testWifiSnapshotRecognizesKnownBikeGatewayWithoutSsid() {
+        val snap = WifiSnapshot(
+            phoneIP = "192.168.55.2",
+            gatewayCandidateIP = "192.168.55.1",
+            ssid = "<unknown ssid>",
+            interfaceName = "wlan0"
+        )
+        assertFalse(snap.isLikelyBikeWifi(savedQr = null, knownBikeGateway = null))
+        assertTrue(snap.isLikelyBikeWifi(savedQr = null, knownBikeGateway = "192.168.55.1"))
+    }
+
+    @Test
+    fun testTftWaypointProjectionAndCullingAllHeadings() {
+        val center = GeoCoord(40.0, -3.0)
+        val zoom = 15
+        val tileSizePx = (256.0 * 1.45).toFloat()
+        val width = 592f
+        val height = 816f
+        val anchorX = width * 0.5f
+        val anchorY = height * 0.67f
+        val (cx, cy) = TileMath.latLonToFractionalTile(center.latitude, center.longitude, zoom)
+
+        val headings = listOf(0.0, 90.0, 180.0, 270.0)
+        for (hdg in headings) {
+            // Waypoint situado 490 px hacia adelante según el rumbo actual
+            val rad = hdg * kotlin.math.PI / 180.0
+            val aheadFx = cx + (kotlin.math.sin(rad) * 490.0) / tileSizePx
+            val aheadFy = cy - (kotlin.math.cos(rad) * 490.0) / tileSizePx
+            val (wLat, wLon) = TileMath.fractionalTileToLatLon(aheadFx, aheadFy, zoom)
+
+            val userWpt = GPXWaypoint(
+                id = "u1",
+                name = "Mi Gasolinera",
+                latitude = wLat,
+                longitude = wLon,
+                symbol = "fuel"
+            )
+            // Llenar primero 25 waypoints del GPX lejos del usuario para verificar prioridad de etiqueta del usuario
+            val routeWpts = (1..25).map { idx ->
+                val (rLat, rLon) = TileMath.fractionalTileToLatLon(
+                    cx + ((idx % 5) - 2) * 0.25,
+                    cy + ((idx / 5) - 2) * 0.25,
+                    zoom
+                )
+                GPXWaypoint(id = "r$idx", name = "GPX $idx", latitude = rLat, longitude = rLon)
+            }
+
+            val projected = TftWaypointLayout.computeWaypoints(
+                userWaypoints = listOf(userWpt),
+                routeWaypoints = routeWpts,
+                mapCenter = center,
+                zoom = zoom,
+                tileSizePx = tileSizePx,
+                mapHeadingDeg = hdg,
+                anchorX = anchorX,
+                anchorY = anchorY,
+                width = width,
+                height = height,
+                scale = 1.0f,
+                showLabels = true
+            )
+
+            val foundUser = projected.firstOrNull { it.waypoint.id == "u1" }
+            assertNotNull(foundUser, "El waypoint al frente debe ser visible con rumbo $hdg°")
+            assertTrue(foundUser.showLabel, "El waypoint de usuario debe tener etiqueta garantizada")
+            assertTrue(foundUser.screenY in 0f..150f, "Esperado arriba en pantalla TFT: sy=${foundUser.screenY}")
+        }
     }
 }
 

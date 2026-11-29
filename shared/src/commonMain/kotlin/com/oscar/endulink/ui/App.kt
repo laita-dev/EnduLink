@@ -50,7 +50,6 @@ fun App() {
     val layer by controller.selectedLayer.collectAsState()
     val zoom by controller.mapZoom.collectAsState()
     val center by controller.mapCenter.collectAsState()
-    val heading by controller.mapHeading.collectAsState()
 
     val isNavigating by controller.isNavigating.collectAsState()
     val searchPin by controller.searchPin.collectAsState()
@@ -154,8 +153,10 @@ fun App() {
     var routeForDetailId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        AppUpdateManager.checkForUpdate().onSuccess { info ->
-            hasUpdateAvailable = info.isNewer
+        if (!com.oscar.endulink.platform.PlatformAppUpdater.isStoreManagedDistribution()) {
+            AppUpdateManager.checkForUpdate().onSuccess { info ->
+                hasUpdateAvailable = info.isNewer
+            }
         }
     }
     var routeToEditId by remember { mutableStateOf<String?>(null) }
@@ -262,7 +263,7 @@ fun App() {
         }
     }
 
-    EnduLinkTheme {
+    EnduLinkTheme(accentColorArgb = displaySettings.accentColorArgb) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = EnduPalette.Background
@@ -275,7 +276,6 @@ fun App() {
                     layer = layer,
                     zoom = zoom,
                     center = center,
-                    heading = heading,
                     rider = rider,
                     activeRoute = activeRoute,
                     secondaryRoutes = routes,
@@ -336,7 +336,7 @@ fun App() {
                     isNavigating = isNavigating,
                     isRecording = isRecording,
                     recordingStats = recordingStats,
-                    heading = heading,
+                    heading = 0.0,
                     searchPin = searchPin,
                     droppedPin = droppedPin,
                     intermediateWaypoints = intermediateWaypoints,
@@ -767,7 +767,7 @@ fun App() {
                 }
 
                 if (showBikeSheet) {
-                    LaunchedEffect(layer, bikeMapConfig, activeRoute, quickMarkers, intermediateWaypoints, groupRoomCode, groupMembers, bikeState) {
+                    LaunchedEffect(layer, bikeMapConfig, activeRoute, quickMarkers, intermediateWaypoints, searchPin, groupRoomCode, groupMembers, bikeState) {
                         while (true) {
                             if (bikeState != com.oscar.endulink.bike.BikeState.SHOWING) {
                                 controller.refreshStaticPreview()
@@ -800,6 +800,9 @@ fun App() {
                         },
                         onSetBitrate = { controller.setBikeBitrate(it) },
                         onSetBikeMapLayer = { controller.setBikeMapLayer(it) },
+                        onSetBikeWaypointsDisplayConfig = { showWaypoints, showLabels ->
+                            controller.setBikeWaypointsDisplayConfig(showWaypoints, showLabels)
+                        },
                         onSetBikeGroupDisplayConfig = { showMembers, showNames, showEdgeRadar, showHudBadge, showAlerts ->
                             controller.setBikeGroupDisplayConfig(showMembers, showNames, showEdgeRadar, showHudBadge, showAlerts)
                         },

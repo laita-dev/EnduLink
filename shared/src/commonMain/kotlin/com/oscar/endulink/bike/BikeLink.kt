@@ -92,9 +92,17 @@ class BikeLink(
     var bikeInfoJson: String? = null
         private set
 
+    @Volatile
+    var lastBikeIp: String? = null
+        private set
+
     private val toAsk = ArrayDeque<PxcMessage>()
     private val askLock = SynchronizedLock()
     private val sessionLock = SynchronizedLock()
+    private var pxcBikeAsksSocket: BikeSocket? = null
+    private var pxcPhoneAsksSocket: BikeSocket? = null
+    private var phoneAsksAcceptedAtMs: Long = 0L
+    private var controlSocket: BikeSocket? = null
 
     companion object {
         private const val FRAME_WAIT_MS = 40
@@ -196,15 +204,41 @@ class BikeLink(
     }
 
     private fun listen(name: String, port: Int, serve: (BikeSocket) -> Unit) {
-        val server = BikeSocketFactory.createServer(port, backlog = 50)
-        doorsLock.withLock { doors.add(server) }
+        val initialServer = BikeSocketFactory.createServer(port, backlog = 50)
+        doorsLock.withLock { doors.add(initialServer) }
 
         scope.launch(Dispatchers.IO) {
+            var server: BikeServerSocket? = initialServer
+            var backoffMs = 500L
             while (!isClosed) {
+                val activeServer = server ?: run {
+                    try {
+                        val recreated = BikeSocketFactory.createServer(port, backlog = 50)
+                        doorsLock.withLock { doors.add(recreated) }
+                        backoffMs = 500L
+                        server = recreated
+                        events.log("$name: puerto $port reabierto")
+                        recreated
+                    } catch (e: Exception) {
+                        if (!isClosed) {
+                            events.log("$name: error reabriendo puerto $port: ${e.message}")
+                            platformSleep(backoffMs)
+                            backoffMs = minOf(backoffMs * 2, 2000L)
+                        }
+                        null
+                    }
+                } ?: continue
+
                 val client = try {
-                    server.acceptClient()
-                } catch (_: Exception) {
-                    break
+                    activeServer.acceptClient()
+                } catch (e: Exception) {
+                    if (isClosed) break
+                    events.log("$name: error en accept ($port): ${e.message}, reabriendo puerto...")
+                    doorsLock.withLock { doors.remove(activeServer) }
+                    activeServer.close()
+                    server = null
+                    platformSleep(500L)
+                    continue
                 }
 
                 val remote = client.remoteIP ?: ""
@@ -215,6 +249,10 @@ class BikeLink(
                     }
                     client.close()
                     continue
+                }
+                val cleanRemote = remote.removePrefix("::ffff:")
+                if (cleanRemote.isNotBlank() && cleanRemote != "127.0.0.1") {
+                    lastBikeIp = cleanRemote
                 }
 
                 var shouldBreak = false
@@ -250,24 +288,49 @@ class BikeLink(
 
     private fun handlePxc(socket: BikeSocket) {
         var myGen = pxcGeneration
+        var roleCommand: UInt = 0u
         try {
             socket.setReceiveTimeout(5000)
             socket.setSendTimeout(3000)
             val opening = Pxc.read(socket)
-            if (opening.command == Pxc.openBikeAsks) {
-                sessionLock.withLock {
-                    myGen = ++pxcGeneration
-                    goneReported = false
+            roleCommand = opening.command
+            val toClose = mutableListOf<BikeSocket>()
+            when (opening.command) {
+                Pxc.openBikeAsks -> {
+                    val nowMs = Clock.System.now().toEpochMilliseconds()
+                    sessionLock.withLock {
+                        myGen = ++pxcGeneration
+                        goneReported = false
+                        pxcBikeAsksSocket?.takeIf { it !== socket }?.let { toClose.add(it) }
+                        controlSocket?.let { toClose.add(it) }
+                        currentDataSocket?.let { toClose.add(it) }
+                        pxcBikeAsksSocket = socket
+                        controlSocket = null
+                        currentDataSocket = null
+                        currentRequest = null
+                        // Solo cerramos pxcPhoneAsksSocket si pertenece a una sesión anterior (> 3 s),
+                        // nunca si acaba de abrirse en paralelo durante esta misma reconexión.
+                        val phoneSock = pxcPhoneAsksSocket
+                        if (phoneSock != null && phoneSock !== socket && (nowMs - phoneAsksAcceptedAtMs) > 3_000L) {
+                            toClose.add(phoneSock)
+                            pxcPhoneAsksSocket = null
+                        }
+                    }
                 }
-                val stale = socketsLock.withLock {
-                    val others = openSockets.filter { it !== socket }
-                    openSockets.retainAll { it === socket }
-                    others
+                Pxc.openPhoneAsks -> {
+                    val nowMs = Clock.System.now().toEpochMilliseconds()
+                    sessionLock.withLock {
+                        myGen = pxcGeneration
+                        pxcPhoneAsksSocket?.takeIf { it !== socket }?.let { toClose.add(it) }
+                        pxcPhoneAsksSocket = socket
+                        phoneAsksAcceptedAtMs = nowMs
+                    }
                 }
-                stale.forEach { it.close() }
-            } else {
-                myGen = pxcGeneration
+                else -> {
+                    myGen = pxcGeneration
+                }
             }
+            toClose.forEach { it.close() }
             Pxc.write(socket, opening.command + 1u)
 
             when (opening.command) {
@@ -281,15 +344,27 @@ class BikeLink(
                 }
                 Pxc.openPhoneAsks -> {
                     events.log("La moto abre canal de nuestras preguntas")
-                    askBike(socket, myGen)
+                    askBike(socket)
                 }
                 else -> {
                     events.log("PXC: apertura desconocida 0x${opening.command.toString(16)}")
                 }
             }
         } catch (e: Exception) {
-            if (!isClosed && pxcGeneration == myGen) {
+            val shouldReport = sessionLock.withLock {
+                !isClosed && when (roleCommand) {
+                    Pxc.openBikeAsks -> pxcGeneration == myGen && pxcBikeAsksSocket === socket
+                    Pxc.openPhoneAsks -> pxcPhoneAsksSocket === socket
+                    else -> pxcGeneration == myGen
+                }
+            }
+            if (shouldReport) {
                 reportLost("PXC cerrado: ${e.message}", myGen)
+            }
+        } finally {
+            sessionLock.withLock {
+                if (pxcBikeAsksSocket === socket) pxcBikeAsksSocket = null
+                if (pxcPhoneAsksSocket === socket) pxcPhoneAsksSocket = null
             }
         }
     }
@@ -354,7 +429,7 @@ class BikeLink(
         }
     }
 
-    private fun askBike(socket: BikeSocket, myGen: Int) {
+    private fun askBike(socket: BikeSocket) {
         socket.setReceiveTimeout(minOf(bikeTimeoutMs, 6000))
         socket.setSendTimeout(3000)
 
@@ -369,7 +444,7 @@ class BikeLink(
         val inFront = PxcMessage(Pxc.appInFront, inFrontObj.toString().encodeToByteArray())
 
         var next = inFront
-        while (!isClosed && pxcGeneration == myGen) {
+        while (!isClosed && pxcPhoneAsksSocket === socket) {
             Pxc.write(socket, next.command, next.body)
             val answer = Pxc.read(socket)
             if (answer.command != next.command + 1u) {
@@ -389,13 +464,21 @@ class BikeLink(
     // MARK: - RV Control (Port 10921)
 
     private fun handleControl(socket: BikeSocket) {
-        controlTurn++
-        val myTurn = controlTurn
-        val myGen = pxcGeneration
+        var myTurn = 0
+        var myGen = 0
+        val prevControl = sessionLock.withLock {
+            myTurn = ++controlTurn
+            myGen = pxcGeneration
+            val old = controlSocket
+            controlSocket = socket
+            old
+        }
+        prevControl?.takeIf { it !== socket }?.close()
 
         try {
             socket.setSendTimeout(2500)
-            while (!isClosed) {
+            while (!isClosed && controlTurn == myTurn && pxcGeneration == myGen) {
+                socket.setReceiveTimeout(minOf(2 * bikeTimeoutMs, 15_000))
                 val asked = Rv.read(socket)
                 when (asked.command) {
                     Rv.configure -> {
@@ -452,13 +535,22 @@ class BikeLink(
                 }
             }
         } catch (e: Exception) {
-            if (!isClosed && controlTurn == myTurn) {
+            if (!isClosed && controlTurn == myTurn && pxcGeneration == myGen) {
                 events.log("Canal RV Control cerrado: ${e.message}")
                 reportLost("Canal RV Control cerrado: ${e.message}", myGen)
             }
         } finally {
-            if (controlTurn == myTurn) {
-                currentRequest = null
+            var shouldCleanup = false
+            sessionLock.withLock {
+                if (controlSocket === socket) {
+                    controlSocket = null
+                }
+                if (controlTurn == myTurn && pxcGeneration == myGen) {
+                    currentRequest = null
+                    shouldCleanup = true
+                }
+            }
+            if (shouldCleanup) {
                 picture.stop()
                 if (!isClosed) {
                     events.state(if (goneReported) BikeState.LISTENING else BikeState.GREETED)
@@ -475,24 +567,30 @@ class BikeLink(
             return
         }
 
-        val previous = currentDataSocket
-        currentDataSocket = socket
-        dataTurn++
-        val myTurn = dataTurn
-        val myGen = pxcGeneration
-        previous?.close()
+        var myTurn = 0
+        var myGen = 0
+        val previous = sessionLock.withLock {
+            val prev = currentDataSocket
+            currentDataSocket = socket
+            myTurn = ++dataTurn
+            myGen = pxcGeneration
+            prev
+        }
+        previous?.takeIf { it !== socket }?.close()
 
         try {
             socket.setSendTimeout(2500)
             sendPictureLoop(socket, wanted, myTurn)
         } catch (e: Exception) {
-            if (!isClosed && dataTurn == myTurn) {
+            if (!isClosed && dataTurn == myTurn && pxcGeneration == myGen) {
                 events.log("Canal RV Data cerrado: ${e.message}")
                 reportLost("Canal RV Data cerrado: ${e.message}", myGen)
             }
         } finally {
-            if (currentDataSocket === socket) {
-                currentDataSocket = null
+            sessionLock.withLock {
+                if (currentDataSocket === socket) {
+                    currentDataSocket = null
+                }
             }
         }
     }
@@ -606,6 +704,9 @@ class BikeLink(
                 goneReported = true
                 currentRequest = null
                 currentDataSocket = null
+                controlSocket = null
+                pxcBikeAsksSocket = null
+                pxcPhoneAsksSocket = null
                 true
             }
         }

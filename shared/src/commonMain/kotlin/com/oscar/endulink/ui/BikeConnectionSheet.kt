@@ -60,6 +60,7 @@ fun BikeConnectionSheet(
     onSetAutoZoomConfig: (lowSpeedKmh: Int, midSpeedKmh: Int, lowZoom: Int, midZoom: Int, highZoom: Int) -> Unit,
     onSetBitrate: (Int) -> Unit,
     onSetBikeMapLayer: (MapLayer?) -> Unit,
+    onSetBikeWaypointsDisplayConfig: (showWaypoints: Boolean, showLabels: Boolean) -> Unit = { _, _ -> },
     onSetBikeGroupDisplayConfig: (showMembers: Boolean, showNames: Boolean, showEdgeRadar: Boolean, showHudBadge: Boolean, showAlerts: Boolean) -> Unit = { _, _, _, _, _ -> },
     onSetBikePhoneNotificationsConfig: (enabled: Boolean, durationSeconds: Int) -> Unit = { _, _ -> },
     onSetGpxOffTrackWarning: (Boolean) -> Unit = {},
@@ -816,6 +817,13 @@ fun BikeConnectionSheet(
 
                         HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.4f))
 
+                        TftWaypointsDisplaySwitches(
+                            config = config,
+                            onUpdate = onSetBikeWaypointsDisplayConfig
+                        )
+
+                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.4f))
+
                         TftGroupDisplaySwitches(
                             config = config,
                             onUpdate = onSetBikeGroupDisplayConfig
@@ -1321,6 +1329,85 @@ private fun AutoZoomTierRow(
                 fontWeight = FontWeight.Bold
             )
             CompactStepButton(text = "+", enabled = zoomLevel < 18, onClick = onIncZoom)
+        }
+    }
+}
+
+@Composable
+private fun TftWaypointsDisplaySwitches(
+    config: BikeMapConfig,
+    onUpdate: (showWaypoints: Boolean, showLabels: Boolean) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "WAYPOINTS EN PANTALLA TFT",
+            color = EnduPalette.TextMuted,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = "Mostrar waypoints en el TFT",
+                    color = EnduPalette.TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Dibuja tus puntos guardados y los del track GPX sobre el mapa de la moto",
+                    color = EnduPalette.TextMuted,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp
+                )
+            }
+            Switch(
+                checked = config.showWaypointsOnTft,
+                onCheckedChange = { onUpdate(it, config.showWaypointLabelsOnTft) },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = EnduPalette.Accent,
+                    uncheckedThumbColor = EnduPalette.TextMuted,
+                    uncheckedTrackColor = EnduPalette.SurfaceHigh
+                )
+            )
+        }
+
+        if (config.showWaypointsOnTft) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "Mostrar nombres de waypoints",
+                        color = EnduPalette.TextPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Etiqueta con el nombre encima de cada chincheta en el TFT",
+                        color = EnduPalette.TextMuted,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+                Switch(
+                    checked = config.showWaypointLabelsOnTft,
+                    onCheckedChange = { onUpdate(config.showWaypointsOnTft, it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = EnduPalette.Accent,
+                        uncheckedThumbColor = EnduPalette.TextMuted,
+                        uncheckedTrackColor = EnduPalette.SurfaceHigh
+                    )
+                )
+            }
         }
     }
 }
