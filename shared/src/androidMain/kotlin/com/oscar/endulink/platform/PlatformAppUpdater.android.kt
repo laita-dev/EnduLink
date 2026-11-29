@@ -3,6 +3,7 @@ package com.oscar.endulink.platform
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,6 +34,26 @@ actual object PlatformAppUpdater {
         return pkgIsTest || getAppVersionName().contains("-")
     }
 
+    actual fun isStoreManagedDistribution(): Boolean {
+        val ctx = AndroidAppContext.appContext ?: return false
+        val flagEnabled = runCatching {
+            val resId = ctx.resources.getIdentifier("endulink_store_distribution", "bool", ctx.packageName)
+            resId != 0 && ctx.resources.getBoolean(resId)
+        }.getOrDefault(false)
+        if (flagEnabled) return true
+
+        val installer = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ctx.packageManager.getInstallSourceInfo(ctx.packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.packageManager.getInstallerPackageName(ctx.packageName)
+            }
+        }.getOrNull()
+
+        return installer == "com.android.vending" || installer == "com.google.android.feedback"
+    }
+
     actual fun openExternalUrl(url: String) {
         val ctx = AndroidAppContext.appContext ?: return
         try {
@@ -45,6 +66,10 @@ actual object PlatformAppUpdater {
 
     actual suspend fun downloadAndInstallApk(url: String, onProgress: (Float) -> Unit): Boolean = withContext(Dispatchers.IO) {
         val ctx = AndroidAppContext.appContext ?: return@withContext false
+        if (isStoreManagedDistribution()) {
+            openExternalUrl("https://play.google.com/store/apps/details?id=${ctx.packageName}")
+            return@withContext true
+        }
         try {
             val connection = URL(url).openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = true

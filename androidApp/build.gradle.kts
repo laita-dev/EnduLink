@@ -45,7 +45,8 @@ android {
         val envVersionName = project.findProperty("appVersionName") as? String
         val envVersionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull()
 
-        val resolvedVersionName = envVersionName ?: "0.4.0"
+        val resolvedVersionName = envVersionName ?: "0.4.1"
+        val isPlayStoreBuild = (project.findProperty("isPlayStore") as? String)?.toBooleanStrictOrNull() ?: false
         val isTestBuild = (project.findProperty("isTestBuild") as? String)?.toBooleanStrictOrNull()
             ?: resolvedVersionName.contains("-")
         val baseVersion = resolvedVersionName.substringBefore("-")
@@ -53,14 +54,20 @@ android {
         val derivedVersionCode = if (versionParts.size >= 3) {
             versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
         } else {
-            400
+            401
         }
 
-        applicationId = if (isTestBuild) "com.laitadev.endulink.test" else "com.laitadev.endulink"
+        applicationId = if (isTestBuild && !isPlayStoreBuild) "com.laitadev.endulink.test" else "com.laitadev.endulink"
         versionCode = envVersionCode ?: derivedVersionCode
         versionName = resolvedVersionName
-        resValue("string", "app_name", if (isTestBuild) "EnduLink-test" else "EnduLink")
+        resValue("string", "app_name", if (isTestBuild && !isPlayStoreBuild) "EnduLink-test" else "EnduLink")
+        resValue("bool", "endulink_store_distribution", if (isPlayStoreBuild) "true" else "false")
         resourceConfigurations += listOf("es", "en")
+    }
+
+    val isPlayStoreVariant = (project.findProperty("isPlayStore") as? String)?.toBooleanStrictOrNull() ?: false
+    if (isPlayStoreVariant) {
+        sourceSets.getByName("release").manifest.srcFile("src/playstore/AndroidManifest.xml")
     }
 
     signingConfigs {
@@ -80,6 +87,7 @@ android {
             isShrinkResources = true
             ndk {
                 abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+                debugSymbolLevel = "SYMBOL_TABLE"
             }
             signingConfig = signingConfigs.findByName("release")
             proguardFiles(

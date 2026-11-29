@@ -16,6 +16,11 @@ actual object PlatformAppUpdater {
         return bundleIsTest || getAppVersionName().contains("-")
     }
 
+    actual fun isStoreManagedDistribution(): Boolean {
+        val channel = NSBundle.mainBundle.infoDictionary?.get("EnduLinkDistributionChannel") as? String
+        return channel?.equals("appstore", ignoreCase = true) == true
+    }
+
     actual fun openExternalUrl(url: String) {
         val nsUrl = NSURL.URLWithString(url) ?: return
         UIApplication.sharedApplication.openURL(nsUrl)
