@@ -46,7 +46,7 @@ fun GroupMemberDetailSheet(
 
     val statusColor = when (member.status) {
         RiderStatus.SOS -> EnduPalette.Danger
-        RiderStatus.MECHANICAL -> EnduPalette.Accent
+        RiderStatus.MECHANICAL -> EnduPalette.AlertOrange
         RiderStatus.STOPPED_WAIT -> EnduPalette.Warning
         RiderStatus.RIDING -> EnduPalette.Success
         RiderStatus.LEFT -> EnduPalette.TextMuted

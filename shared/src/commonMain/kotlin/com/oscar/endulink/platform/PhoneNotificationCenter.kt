@@ -11,7 +11,7 @@ enum class TftNotificationCategory(val defaultAccentArgb: Long) {
     CALL(0xFF30D158L),
     NAVIGATION(0xFF00D4FFL),
     ALERT(0xFFFF453AL),
-    APP(0xFFFF6B00L)
+    APP(0xFF0A84FFL)
 }
 
 data class TftPhoneNotification(
@@ -98,13 +98,18 @@ object PhoneNotificationCenter {
             seq += 1L
 
             val resolvedId = key?.takeIf { it.isNotBlank() } ?: "notif_${nowMs}_$seq"
+            val resolvedAccent = accentArgb ?: if (category == TftNotificationCategory.APP) {
+                com.oscar.endulink.ui.EnduPalette.accentArgb
+            } else {
+                category.defaultAccentArgb
+            }
             _activeNotification.value = TftPhoneNotification(
                 id = resolvedId,
                 appName = cleanApp,
                 title = finalTitle,
                 text = cleanText,
                 category = category,
-                accentArgb = accentArgb ?: category.defaultAccentArgb,
+                accentArgb = resolvedAccent,
                 postedAtEpochMs = nowMs,
                 durationMs = durationMs
             )

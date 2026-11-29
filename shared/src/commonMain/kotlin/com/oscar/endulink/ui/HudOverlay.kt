@@ -706,7 +706,7 @@ private fun HudTopSection(
             if (topAlertMember != null) {
                 val (alertColor, alertBgColor) = when (topAlertMember.status) {
                     RiderStatus.SOS -> EnduPalette.Danger to Color(0xFF451218)
-                    RiderStatus.MECHANICAL -> EnduPalette.Accent to Color(0xFF3E220D)
+                    RiderStatus.MECHANICAL -> EnduPalette.AlertOrange to Color(0xFF3E220D)
                     else -> EnduPalette.Warning to Color(0xFF3A2D0B)
                 }
                 val distTxt = rider.coordinate?.let {
@@ -1248,11 +1248,11 @@ private fun HudBottomSection(
                                     .background(EnduPalette.Accent)
                                     .clickable { onConfirmPickOnMap() }
                             ) {
-                                FlagDestinationIcon(color = Color.White, size = 12.dp)
+                                FlagDestinationIcon(color = EnduPalette.OnAccent, size = 12.dp)
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Destino",
-                                    color = Color.White,
+                                    color = EnduPalette.OnAccent,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1268,11 +1268,11 @@ private fun HudBottomSection(
                                     .background(EnduPalette.Accent)
                                     .clickable { onConfirmPickOnMap() }
                             ) {
-                                CheckMarkIcon(color = Color.White, size = 14.dp)
+                                CheckMarkIcon(color = EnduPalette.OnAccent, size = 14.dp)
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = "Confirmar punto",
-                                    color = Color.White,
+                                    color = EnduPalette.OnAccent,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )

@@ -14,6 +14,7 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalForeignApi::class)
@@ -25,13 +26,26 @@ actual class LocationProvider actual constructor() : NSObject(), CLLocationManag
     actual val currentTelemetry: RiderTelemetry
         get() = _telemetryFlow.value
 
+    private val _liveHeadingFlow = MutableStateFlow(0.0)
+    actual val liveHeadingFlow: StateFlow<Double> = _liveHeadingFlow.asStateFlow()
+
     private var manager = CLLocationManager()
     private var currentHeading: Double = 0.0
     private var smoothedHeading: Double = 0.0
+    @Volatile
     private var hasHeading: Boolean = false
+
+    actual val hasLiveHeading: Boolean
+        get() = hasHeading
+
     @Volatile
     private var highPowerMode: Boolean = false
+    @Volatile
+    private var headingFastMode: Boolean = false
     private var lastLocationMs: Long = 0L
+    private var lastHeadingSampleMs: Long = 0L
+    private var lastLiveHeadingEmitMs: Long = 0L
+    private var lastLiveEmittedHeading: Double = -1.0
     private var lastHeadingEmitMs: Long = 0L
     private var lastEmittedHeading: Double = -1.0
 
@@ -53,22 +67,41 @@ actual class LocationProvider actual constructor() : NSObject(), CLLocationManag
         }
     }
 
+    actual fun setHeadingFastMode(enabled: Boolean) {
+        if (headingFastMode == enabled) return
+        headingFastMode = enabled
+        if (NSThread.isMainThread) {
+            applyHeadingFilter()
+        } else {
+            dispatch_async(dispatch_get_main_queue()) {
+                applyHeadingFilter()
+            }
+        }
+    }
+
+    private fun applyHeadingFilter() {
+        manager.headingFilter = when {
+            headingFastMode -> 0.5
+            highPowerMode -> 1.5
+            else -> 6.0
+        }
+    }
+
     private fun applyPowerProfile() {
         if (highPowerMode) {
             manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
             manager.distanceFilter = kCLDistanceFilterNone
-            manager.headingFilter = 1.5
             manager.pausesLocationUpdatesAutomatically = false
             manager.allowsBackgroundLocationUpdates = true
             manager.showsBackgroundLocationIndicator = true
         } else {
             manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
             manager.distanceFilter = 5.0
-            manager.headingFilter = 6.0
             manager.pausesLocationUpdatesAutomatically = true
             manager.allowsBackgroundLocationUpdates = false
             manager.showsBackgroundLocationIndicator = false
         }
+        applyHeadingFilter()
     }
 
     actual fun startTracking() {
@@ -114,6 +147,11 @@ actual class LocationProvider actual constructor() : NSObject(), CLLocationManag
             currentHeading
         }
 
+        if (loc.course >= 0.0 && speedKmh > 3.0) {
+            hasHeading = true
+            _liveHeadingFlow.value = course
+        }
+
         _telemetryFlow.value = RiderTelemetry(
             coordinate = coord,
             altitudeM = loc.altitude,
@@ -127,18 +165,33 @@ actual class LocationProvider actual constructor() : NSObject(), CLLocationManag
     override fun locationManager(manager: CLLocationManager, didUpdateHeading: CLHeading) {
         val h = if (didUpdateHeading.trueHeading >= 0.0) didUpdateHeading.trueHeading else didUpdateHeading.magneticHeading
         if (h >= 0.0) {
+            val nowMs = Clock.System.now().toEpochMilliseconds()
             if (!hasHeading) {
                 smoothedHeading = h
                 hasHeading = true
             } else {
+                val dtSec = if (lastHeadingSampleMs > 0L) {
+                    ((nowMs - lastHeadingSampleMs) / 1000.0).coerceIn(0.005, 0.25)
+                } else {
+                    0.02
+                }
+                val alpha = 1.0 - exp(-dtSec / 0.085)
                 val diff = ((h - smoothedHeading + 540.0) % 360.0) - 180.0
-                smoothedHeading = (smoothedHeading + diff * 0.45 + 360.0) % 360.0
+                smoothedHeading = (smoothedHeading + diff * alpha + 360.0) % 360.0
             }
+            lastHeadingSampleMs = nowMs
             currentHeading = smoothedHeading
             val cur = _telemetryFlow.value
-            val nowMs = Clock.System.now().toEpochMilliseconds()
+            if (cur.speedKmh <= 5.0) {
+                val liveDelta = if (lastLiveEmittedHeading < 0.0) 999.0 else abs(((currentHeading - lastLiveEmittedHeading + 540.0) % 360.0) - 180.0)
+                if (liveDelta >= 0.15 && (nowMs - lastLiveHeadingEmitMs >= 14L || lastLiveEmittedHeading < 0.0)) {
+                    lastLiveHeadingEmitMs = nowMs
+                    lastLiveEmittedHeading = currentHeading
+                    _liveHeadingFlow.value = currentHeading
+                }
+            }
             val angularDelta = if (lastEmittedHeading < 0.0) 999.0 else abs(((currentHeading - lastEmittedHeading + 540.0) % 360.0) - 180.0)
-            if (cur.speedKmh <= 5.0 && (!cur.hasValidHeading || (angularDelta >= 1.5 && nowMs - lastHeadingEmitMs >= 90L))) {
+            if (cur.speedKmh <= 5.0 && (!cur.hasValidHeading || (angularDelta >= 3.0 && nowMs - lastHeadingEmitMs >= 300L))) {
                 lastHeadingEmitMs = nowMs
                 lastEmittedHeading = currentHeading
                 _telemetryFlow.value = cur.copy(

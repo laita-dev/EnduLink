@@ -169,11 +169,11 @@ fun WaypointDetailSheet(
                         }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        NavArrowIcon(color = Color.White, size = 13.dp)
+                        NavArrowIcon(color = EnduPalette.OnAccent, size = 13.dp)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Ir a este punto",
-                            color = Color.White,
+                            color = EnduPalette.OnAccent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )

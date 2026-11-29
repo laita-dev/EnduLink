@@ -352,9 +352,9 @@ fun WaypointsSheet(
                                         }
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        NavArrowIcon(color = Color.White, size = 12.dp)
+                                        NavArrowIcon(color = EnduPalette.OnAccent, size = 12.dp)
                                         Spacer(modifier = Modifier.width(5.dp))
-                                        Text(text = "Ir", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        Text(text = "Ir", color = EnduPalette.OnAccent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
 

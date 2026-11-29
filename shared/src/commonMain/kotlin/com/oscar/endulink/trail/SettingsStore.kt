@@ -100,6 +100,95 @@ data class HudButtonsLayout(
     }
 }
 
+const val DEFAULT_APP_ACCENT_ARGB: Long = 0xFF0A84FFL
+
+data class AppAccentPreset(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val argb: Long
+)
+
+val APP_ACCENT_PRESETS: List<AppAccentPreset> = listOf(
+    AppAccentPreset("blue", "Azul EnduLink", "Predeterminado", 0xFF0A84FFL),
+    AppAccentPreset("cyan", "Cian Rally", "Máximo contraste al sol", 0xFF00C2FFL),
+    AppAccentPreset("orange", "Naranja Trail", "Enduro clásico", 0xFFFF6B00L),
+    AppAccentPreset("green", "Verde Volt", "Visibilidad diurna", 0xFF00E676L),
+    AppAccentPreset("red", "Rojo Racing", "Deportivo intenso", 0xFFFF3B30L),
+    AppAccentPreset("purple", "Morado", "Alta nitidez nocturna", 0xFFA855F7L)
+)
+
+fun normalizeAccentArgb(argb: Long): Long {
+    if (argb == 0L) return DEFAULT_APP_ACCENT_ARGB
+    val opaque = (argb and 0x00FFFFFFL) or 0xFF000000L
+    val (h, s, v) = argbToHsv(opaque)
+    // Garantiza visibilidad mínima sobre fondo oscuro (#0E1117) si llega un color demasiado oscuro
+    return if (v < 0.35f) hsvToOpaqueArgb(h, s, 0.35f) else opaque
+}
+
+fun formatHexRgb(argb: Long): String {
+    val rgb = (argb and 0x00FFFFFFL).toInt()
+    return "#" + rgb.toString(16).uppercase().padStart(6, '0')
+}
+
+fun parseHexRgb(raw: String): Long? {
+    val cleaned = raw.trim().removePrefix("#")
+    if (cleaned.length != 6) return null
+    val rgb = cleaned.toLongOrNull(16) ?: return null
+    return normalizeAccentArgb(0xFF000000L or rgb)
+}
+
+fun relativeLuminance(argb: Long): Float {
+    fun linearize(channel: Int): Double {
+        val c = channel / 255.0
+        return if (c <= 0.03928) c / 12.92 else kotlin.math.exp(2.4 * kotlin.math.ln((c + 0.055) / 1.055))
+    }
+    val r = ((argb shr 16) and 0xFF).toInt()
+    val g = ((argb shr 8) and 0xFF).toInt()
+    val b = (argb and 0xFF).toInt()
+    return (0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)).toFloat()
+}
+
+fun isLightAccentColor(argb: Long): Boolean = relativeLuminance(argb) > 0.42f
+
+fun hsvToOpaqueArgb(hueDeg: Float, saturation: Float, value: Float): Long {
+    val h = ((hueDeg % 360f) + 360f) % 360f
+    val s = saturation.coerceIn(0f, 1f)
+    val v = value.coerceIn(0f, 1f)
+    val c = v * s
+    val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+    val m = v - c
+    val (r1, g1, b1) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    val r = ((r1 + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val g = ((g1 + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val b = ((b1 + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    return 0xFF000000L or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong()
+}
+
+fun argbToHsv(argb: Long): Triple<Float, Float, Float> {
+    val r = ((argb shr 16) and 0xFF).toFloat() / 255f
+    val g = ((argb shr 8) and 0xFF).toFloat() / 255f
+    val b = (argb and 0xFF).toFloat() / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val hue = when {
+        delta <= 1e-5f -> 0f
+        max == r -> 60f * (((g - b) / delta) % 6f)
+        max == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }.let { if (it < 0f) it + 360f else it }
+    val sat = if (max <= 1e-5f) 0f else delta / max
+    return Triple(hue, sat, max)
+}
+
 @Serializable
 data class AppDisplaySettings(
     val hudFontScale: Float = 1.0f,
@@ -111,14 +200,16 @@ data class AppDisplaySettings(
     val gpxOffTrackThresholdMeters: Int = 35,
     val keepScreenOnMode: KeepScreenOnMode = KeepScreenOnMode.OFF,
     val hudLayout: HudButtonsLayout = HudButtonsLayout(),
-    val bugRelayWebhookUrl: String = ""
+    val bugRelayWebhookUrl: String = "",
+    val accentColorArgb: Long = DEFAULT_APP_ACCENT_ARGB
 ) {
     fun normalized(): AppDisplaySettings = copy(
         hudFontScale = hudFontScale.coerceIn(0.9f, 1.8f),
         tftHudFontScale = tftHudFontScale.coerceIn(1.0f, 1.4f),
         trackStrokeScale = trackStrokeScale.coerceIn(0.75f, 1.5f),
         gpxOffTrackThresholdMeters = gpxOffTrackThresholdMeters.coerceIn(20, 200),
-        hudLayout = hudLayout.normalized()
+        hudLayout = hudLayout.normalized(),
+        accentColorArgb = normalizeAccentArgb(accentColorArgb)
     )
 }
 
