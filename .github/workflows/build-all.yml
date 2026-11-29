@@ -89,6 +89,43 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Compilar Android App Bundle (.aab para Google Play)
+        id: playstore_bundle
+        if: (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) || (github.event_name == 'workflow_dispatch' && inputs.is_test != true)
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          BUNDLE_ARGS=":androidApp:bundleRelease -PisPlayStore=true --stacktrace"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF_NAME#v}"
+            TAG_BASE="${TAG_VER%%-*}"
+            IFS='.' read -r major minor patch <<< "$TAG_BASE"
+            V_CODE=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))
+            BUNDLE_ARGS=":androidApp:bundleRelease -PisPlayStore=true -PappVersionName=$TAG_VER -PappVersionCode=$V_CODE --stacktrace"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            CUSTOM_VER="${{ inputs.version_name }}"
+            if [[ -n "$CUSTOM_VER" ]]; then
+              TAG_BASE="${CUSTOM_VER%%-*}"
+              IFS='.' read -r major minor patch <<< "$TAG_BASE"
+              V_CODE=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))
+              BUNDLE_ARGS="$BUNDLE_ARGS -PappVersionName=$CUSTOM_VER -PappVersionCode=$V_CODE"
+            fi
+          fi
+          ./gradlew $BUNDLE_ARGS
+          cp androidApp/build/outputs/bundle/release/androidApp-release.aab EnduLink-PlayStore.aab
+          ls -lh EnduLink-PlayStore.aab
+
+      - name: Subir artefacto AAB firmado (Google Play Store)
+        if: steps.playstore_bundle.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: EnduLink-Android-PlayStore-AAB
+          path: EnduLink-PlayStore.aab
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Cancelar el resto de jobs si falla
         if: failure()
         uses: andymckay/cancel-action@0.4
@@ -202,6 +239,125 @@ jobs:
           path: EnduLink-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
+
+      # ---------- Firma y subida a App Store Connect (solo tags estables vX.Y.Z, si hay secretos) ----------
+      - name: Comprobar secretos de firma App Store
+        id: appstore
+        env:
+          IOS_CERT_P12: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_CERT_PASS: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROFILE: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "${GITHUB_REF_NAME}" != *-* && -n "$IOS_CERT_P12" && -n "$IOS_CERT_PASS" && -n "$IOS_PROFILE" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Firma App Store habilitada para ${GITHUB_REF_NAME}"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Firma App Store omitida (tag de test, sin tag estable o faltan secretos IOS_*)."
+          fi
+
+      - name: Importar certificado y perfil de distribución
+        if: steps.appstore.outputs.enabled == 'true'
+        continue-on-error: true
+        env:
+          IOS_CERT_P12: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_CERT_PASS: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROFILE: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/endulink-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          echo "$IOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -P "$IOS_CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | head -n 1 | sed -E 's/.*"(.*)".*/\1/')"
+          echo "Identidad de firma: $IDENTITY"
+          test -n "$IDENTITY"
+
+          echo "$IOS_PROFILE" | base64 --decode > "$RUNNER_TEMP/dist.mobileprovision"
+          security cms -D -i "$RUNNER_TEMP/dist.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")"
+          PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")"
+          TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$RUNNER_TEMP/profile.plist")"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/dist.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          {
+            echo "SIGN_IDENTITY=$IDENTITY"
+            echo "PROFILE_NAME=$PROFILE_NAME"
+            echo "TEAM_ID=$TEAM_ID"
+          } >> "$GITHUB_ENV"
+          echo "Perfil: $PROFILE_NAME ($PROFILE_UUID) · Team: $TEAM_ID"
+
+      - name: Archivar y exportar IPA firmado (App Store)
+        id: appstore_export
+        if: steps.appstore.outputs.enabled == 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          rm -rf build-appstore EnduLink-AppStore.ipa
+          /usr/libexec/PlistBuddy -c "Add :EnduLinkDistributionChannel string appstore" iosApp/iosApp/Info.plist 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Set :EnduLinkDistributionChannel appstore" iosApp/iosApp/Info.plist
+          xcodebuild archive \
+            -project iosApp/EnduLink.xcodeproj \
+            -scheme EnduLink \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build-appstore/EnduLink.xcarchive \
+            -derivedDataPath build-appstore/derived \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME"
+
+          cat > build-appstore/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>$SIGN_IDENTITY</string>
+            <key>provisioningProfiles</key>
+            <dict><key>com.laitadev.endulink</key><string>$PROFILE_NAME</string></dict>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath build-appstore/EnduLink.xcarchive \
+            -exportPath build-appstore/export \
+            -exportOptionsPlist build-appstore/ExportOptions.plist
+          cp build-appstore/export/*.ipa EnduLink-AppStore.ipa
+          ls -lh EnduLink-AppStore.ipa
+
+      - name: Subir artefacto IPA firmado App Store
+        if: steps.appstore_export.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: EnduLink-iOS-AppStore-ipa
+          path: EnduLink-AppStore.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Subir a App Store Connect (TestFlight) con API key
+        if: steps.appstore_export.outcome == 'success'
+        continue-on-error: true
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: |
+          if [[ -z "$ASC_KEY_ID" || -z "$ASC_ISSUER_ID" || -z "$ASC_API_KEY_P8_BASE64" ]]; then
+            echo "Sin API key de App Store Connect (ASC_KEY_ID, ASC_ISSUER_ID, ASC_API_KEY_P8_BASE64): sube EnduLink-AppStore.ipa manualmente con Transporter."
+            exit 0
+          fi
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$ASC_API_KEY_P8_BASE64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          xcrun altool --upload-app --type ios --file EnduLink-AppStore.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
 
       - name: Cancelar el resto de jobs si falla
         if: failure()

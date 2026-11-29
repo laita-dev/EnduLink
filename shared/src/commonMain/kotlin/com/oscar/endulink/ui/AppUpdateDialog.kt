@@ -150,7 +150,13 @@ private fun AppUpdateSectionContent(
     val coroutineScope = rememberCoroutineScope()
     val currentVersion = remember { PlatformAppUpdater.getAppVersionName() }
     val isTestChannel = remember { PlatformAppUpdater.isTestChannel() || currentVersion.contains("-") }
+    val isStoreManaged = remember { PlatformAppUpdater.isStoreManagedDistribution() }
     val isAndroid = remember { getPlatformName().startsWith("Android", ignoreCase = true) }
+
+    if (isStoreManaged) {
+        StoreManagedVersionBlock(currentVersion = currentVersion, isAndroid = isAndroid)
+        return
+    }
 
     var state by remember { mutableStateOf(UpdateUiState.CHECKING) }
     var releaseInfo by remember { mutableStateOf<AppReleaseInfo?>(null) }
@@ -539,6 +545,66 @@ private fun ReleaseNotesCard(
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 lineHeight = 15.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun StoreManagedVersionBlock(
+    currentVersion: String,
+    isAndroid: Boolean
+) {
+    val storeName = if (isAndroid) "Google Play" else "App Store"
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(EnduPalette.Accent.copy(alpha = 0.18f))
+            ) {
+                MotorcycleSilhouetteIcon(color = EnduPalette.Accent, size = 18.dp)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "EnduLink",
+                    color = EnduPalette.TextPrimary,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Versión instalada: v$currentVersion · Edición oficial $storeName",
+                    color = EnduPalette.TextMuted,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(EnduPalette.Success.copy(alpha = 0.12f))
+                .border(1.dp, EnduPalette.Success.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CheckCircleIcon(color = EnduPalette.Success, size = 18.dp)
+            Text(
+                text = "Las actualizaciones de esta versión se gestionan de forma segura a través de $storeName.",
+                color = EnduPalette.TextSecondary,
+                fontSize = 11.5.sp,
+                lineHeight = 15.5.sp
             )
         }
     }
