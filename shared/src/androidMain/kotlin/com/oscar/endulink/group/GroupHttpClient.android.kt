@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import com.oscar.endulink.bike.AndroidBikeKeysStorage
 import com.oscar.endulink.platform.AndroidAppContext
 import io.ktor.client.HttpClient
@@ -13,9 +14,11 @@ import okhttp3.Dns
 import java.net.InetAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
 
 actual fun createGroupHttpClient(): HttpClient {
+    ensureCellularNetworkRequested()
     return HttpClient(OkHttp) {
         install(WebSockets) {
             pingInterval = 30_000L
@@ -32,8 +35,63 @@ actual fun createGroupHttpClient(): HttpClient {
     }
 }
 
+actual fun createInternetHttpClient(
+    connectTimeoutSec: Long,
+    readTimeoutSec: Long
+): HttpClient {
+    ensureCellularNetworkRequested()
+    return HttpClient(OkHttp) {
+        engine {
+            config {
+                socketFactory(SmartInternetSocketFactory())
+                dns(SmartInternetDns())
+                connectTimeout(connectTimeoutSec.coerceIn(3, 30), TimeUnit.SECONDS)
+                readTimeout(readTimeoutSec.coerceIn(3, 30), TimeUnit.SECONDS)
+                writeTimeout(connectTimeoutSec.coerceIn(3, 30), TimeUnit.SECONDS)
+            }
+        }
+    }
+}
+
+@Volatile
+private var activeCellularNetwork: Network? = null
+private val cellularRequestStarted = AtomicBoolean(false)
+
+/**
+ * Mantiene disponible una referencia activa a la red móvil (4G/5G) cuando el dispositivo
+ * está conectado simultáneamente al Wi-Fi local sin Internet del cuadro TFT de la moto.
+ */
+private fun ensureCellularNetworkRequested() {
+    val ctx = AndroidAppContext.appContext ?: AndroidBikeKeysStorage.appContext ?: return
+    if (!cellularRequestStarted.compareAndSet(false, true)) return
+    runCatching {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val req = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        cm.requestNetwork(
+            req,
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    activeCellularNetwork = network
+                }
+
+                override fun onLost(network: Network) {
+                    if (activeCellularNetwork == network) {
+                        activeCellularNetwork = null
+                    }
+                }
+            }
+        )
+    }.onFailure {
+        cellularRequestStarted.set(false)
+    }
+}
+
 @Suppress("DEPRECATION")
 private fun findBestInternetNetwork(): Network? {
+    ensureCellularNetworkRequested()
     val ctx = AndroidAppContext.appContext ?: AndroidBikeKeysStorage.appContext ?: return null
     val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
     val all = cm.allNetworks
@@ -46,7 +104,15 @@ private fun findBestInternetNetwork(): Network? {
     }
     if (validated != null) return validated
 
-    // 2. Si el Wi-Fi activo es de la moto (sin validación), forzar enlace por red celular si existe
+    // 2. Red celular mantenida activamente mediante NetworkCallback
+    activeCellularNetwork?.let { cellNet ->
+        val caps = cm.getNetworkCapabilities(cellNet)
+        if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            return cellNet
+        }
+    }
+
+    // 3. Si el Wi-Fi activo es de la moto (sin validación), forzar enlace por red celular si existe
     val cellular = all.firstOrNull { net ->
         val caps = cm.getNetworkCapabilities(net) ?: return@firstOrNull false
         caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&

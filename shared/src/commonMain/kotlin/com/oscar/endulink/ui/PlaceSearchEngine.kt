@@ -1,5 +1,6 @@
 package com.oscar.endulink.ui
 
+import com.oscar.endulink.group.createInternetHttpClient
 import com.oscar.endulink.platform.SynchronizedLock
 import com.oscar.endulink.platform.withLock
 import com.oscar.endulink.tiles.OfflineRegionPreset
@@ -36,7 +37,7 @@ data class SearchResultItem(
  */
 object PlaceSearchEngine {
 
-    private val client = HttpClient()
+    private val client: HttpClient by lazy { createInternetHttpClient(connectTimeoutSec = 8, readTimeoutSec = 10) }
 
     // Caché en memoria protegida por cerrojo para autocompletado instantáneo al escribir o borrar
     private val cacheLock = SynchronizedLock()

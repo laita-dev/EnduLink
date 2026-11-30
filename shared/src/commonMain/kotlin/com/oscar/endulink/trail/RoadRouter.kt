@@ -1,5 +1,6 @@
 package com.oscar.endulink.trail
 
+import com.oscar.endulink.group.createInternetHttpClient
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -256,7 +257,9 @@ data class CalculatedRoadRoute(
  */
 object RoadRouter {
 
-    private val httpClient = HttpClient()
+    private val httpClient: HttpClient by lazy {
+        createInternetHttpClient(connectTimeoutSec = 10, readTimeoutSec = 12)
+    }
     private const val EARTH_RADIUS_KM = 6371.0
 
     /**
@@ -568,15 +571,51 @@ object RoadRouter {
         profile: RouteTerrainProfile,
         alternativeIdx: Int,
         customLabel: String
-    ): CalculatedRoadRoute? = runCatching {
-        if (stops.size < 2) return@runCatching null
-        val lonLats = stops.joinToString("%7C") { "${it.longitude},${it.latitude}" }
-        val url = "https://brouter.de/brouter?lonlats=$lonLats&profile=${profile.brouterProfile}&alternativeidx=$alternativeIdx&format=geojson"
+    ): CalculatedRoadRoute? {
+        if (stops.size < 2) return null
+        val timeoutMs = if (alternativeIdx == 0) 11_500L else 8_500L
+        val primary = fetchBRouterWithProfile(
+            stops = stops,
+            destinationName = destinationName,
+            profile = profile,
+            brouterProfileName = profile.brouterProfile,
+            alternativeIdx = alternativeIdx,
+            customLabel = customLabel,
+            timeoutMs = timeoutMs
+        )
+        if (primary != null) return primary
 
-        withTimeoutOrNull(7500L) {
+        // Si un pin cae ligeramente fuera de sendero técnico (`mtb`), reintentar con `trekking` (caminos/pistas)
+        if (alternativeIdx == 0 && profile == RouteTerrainProfile.ENDURO_HARD) {
+            return fetchBRouterWithProfile(
+                stops = stops,
+                destinationName = destinationName,
+                profile = profile,
+                brouterProfileName = "trekking",
+                alternativeIdx = 0,
+                customLabel = customLabel,
+                timeoutMs = 8_500L
+            )
+        }
+        return null
+    }
+
+    private suspend fun fetchBRouterWithProfile(
+        stops: List<GeoCoord>,
+        destinationName: String,
+        profile: RouteTerrainProfile,
+        brouterProfileName: String,
+        alternativeIdx: Int,
+        customLabel: String,
+        timeoutMs: Long
+    ): CalculatedRoadRoute? = runCatching {
+        val lonLats = stops.joinToString("%7C") { "${it.longitude},${it.latitude}" }
+        val url = "https://brouter.de/brouter?lonlats=$lonLats&profile=$brouterProfileName&alternativeidx=$alternativeIdx&format=geojson"
+
+        withTimeoutOrNull(timeoutMs) {
             val response = httpClient.get(url) {
                 headers {
-                    append(HttpHeaders.UserAgent, "EnduLink/0.3 (Trail & Motorcycle Navigation)")
+                    append(HttpHeaders.UserAgent, "EnduLink/0.5 (Trail & Motorcycle Navigation)")
                     append(HttpHeaders.Accept, "application/json")
                 }
             }
@@ -704,6 +743,32 @@ object RoadRouter {
         return steps
     }
 
+    internal fun osrmEndpointUrls(
+        profile: RouteTerrainProfile,
+        coordsStr: String,
+        alternativesParam: String
+    ): List<String> {
+        val query = "overview=full&geometries=geojson&steps=true&alternatives=$alternativesParam"
+        return when (profile) {
+            RouteTerrainProfile.ENDURO_HARD -> listOf(
+                "https://routing.openstreetmap.de/routed-foot/route/v1/driving/$coordsStr?$query",
+                "https://routing.openstreetmap.de/routed-bike/route/v1/driving/$coordsStr?$query",
+                "https://router.project-osrm.org/route/v1/driving/$coordsStr?$query"
+            )
+            RouteTerrainProfile.TRAIL_EASY,
+            RouteTerrainProfile.OFFROAD_MEDIUM -> listOf(
+                "https://routing.openstreetmap.de/routed-bike/route/v1/driving/$coordsStr?$query",
+                "https://routing.openstreetmap.de/routed-car/route/v1/driving/$coordsStr?$query",
+                "https://router.project-osrm.org/route/v1/driving/$coordsStr?$query"
+            )
+            RouteTerrainProfile.ROAD_FAST,
+            RouteTerrainProfile.ROAD_TWISTY -> listOf(
+                "https://router.project-osrm.org/route/v1/driving/$coordsStr?$query",
+                "https://routing.openstreetmap.de/routed-car/route/v1/driving/$coordsStr?$query"
+            )
+        }
+    }
+
     private suspend fun queryOsrmRoute(
         allPoints: List<GeoCoord>,
         destinationName: String,
@@ -714,12 +779,39 @@ object RoadRouter {
     ): List<CalculatedRoadRoute> {
         val alt = if (requestAlternatives) "3" else "false"
         val coordsStr = allPoints.joinToString(";") { "${it.longitude},${it.latitude}" }
-        val url = "https://router.project-osrm.org/route/v1/${profile.osrmProfile}/$coordsStr?overview=full&geometries=geojson&steps=true&alternatives=$alt"
+        val endpoints = osrmEndpointUrls(profile, coordsStr, alt)
 
-        return withTimeoutOrNull(4500L) {
+        for (url in endpoints) {
+            currentCoroutineContext().ensureActive()
+            val parsed = runCatching {
+                querySingleOsrmEndpoint(
+                    url = url,
+                    allPoints = allPoints,
+                    destinationName = destinationName,
+                    color = color,
+                    profile = profile,
+                    customSingleLabel = customSingleLabel
+                )
+            }.getOrNull()
+            if (!parsed.isNullOrEmpty()) {
+                return parsed
+            }
+        }
+        return emptyList()
+    }
+
+    private suspend fun querySingleOsrmEndpoint(
+        url: String,
+        allPoints: List<GeoCoord>,
+        destinationName: String,
+        color: TrackColor,
+        profile: RouteTerrainProfile,
+        customSingleLabel: String?
+    ): List<CalculatedRoadRoute> {
+        return withTimeoutOrNull(7500L) {
             val response = httpClient.get(url) {
                 headers {
-                    append(HttpHeaders.UserAgent, "EnduLink/0.3 (Mobile Trail Navigation)")
+                    append(HttpHeaders.UserAgent, "EnduLink/0.5 (Mobile Trail Navigation)")
                     append(HttpHeaders.Accept, "application/json")
                 }
             }

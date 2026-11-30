@@ -11,3 +11,17 @@ actual fun createGroupHttpClient(): HttpClient {
         }
     }
 }
+
+actual fun createInternetHttpClient(
+    connectTimeoutSec: Long,
+    readTimeoutSec: Long
+): HttpClient {
+    return HttpClient(Darwin) {
+        engine {
+            configureRequest {
+                setTimeoutInterval(readTimeoutSec.coerceIn(3, 30).toDouble())
+                setAllowsCellularAccess(true)
+            }
+        }
+    }
+}

@@ -99,6 +99,8 @@ fun App() {
     val pendingGroupJoinCode by controller.pendingGroupJoinCode.collectAsState()
     val isOffGpxTrack by controller.isOffGpxTrack.collectAsState()
     val displaySettings by controller.appDisplaySettings.collectAsState()
+    val rideSettings by controller.rideSettings.collectAsState()
+    val rideInfo by controller.rideInfo.collectAsState()
     val selectedRouteProfile by controller.selectedRouteProfile.collectAsState()
     val showRouteGenerator by controller.showRouteGenerator.collectAsState()
     val generatorOriginPin by controller.generatorOriginPin.collectAsState()
@@ -304,6 +306,9 @@ fun App() {
                     modifier = Modifier.fillMaxSize()
                 )
 
+                // Veladura gradual de modo noche sobre el mapa (solo cuando el ajuste está activo)
+                GradualNightMapVeil(nightFactor = rideInfo.effectiveNightFactor)
+
                 // 2. CAPA DE INTERFAZ CON SAFE AREA DINÁMICA (respeta Dynamic Island, Notch, barra de estado, Home Indicator y bordes curvos en cualquier modelo)
                 val safeAreaPadding = rememberPlatformSafeAreaPadding()
                 BoxWithConstraints(
@@ -499,6 +504,7 @@ fun App() {
                         showPlatformToast("Aviso fuera de GPX desactivado (reactívalo en Ajustes o Moto)")
                     },
                     displaySettings = displaySettings,
+                    rideInfo = rideInfo,
                     hasUpdateAvailable = hasUpdateAvailable
                 )
 
@@ -1145,11 +1151,14 @@ fun App() {
                 if (showSettingsScreen) {
                     AppSettingsScreen(
                         settings = displaySettings,
+                        rideSettings = rideSettings,
                         showGpxOffTrackWarning = bikeMapConfig.showGpxOffTrackWarning,
                         downloadedPackagesCount = downloadedPackages.size,
                         pendingBugReportsCount = pendingBugReportsCount,
                         hasPendingCrashLog = lastCrashLog != null,
+                        hasUpdateAvailable = hasUpdateAvailable,
                         onUpdateSettings = { transform -> controller.updateAppDisplaySettings(transform) },
+                        onUpdateRideSettings = { transform -> controller.updateRideSettings(transform) },
                         onSetGpxOffTrackWarning = { enabled -> controller.setGpxOffTrackWarningEnabled(enabled) },
                         onResetSettings = {
                             controller.resetAppDisplaySettings()

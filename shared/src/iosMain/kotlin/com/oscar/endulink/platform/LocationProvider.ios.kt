@@ -53,6 +53,20 @@ actual class LocationProvider actual constructor() : NSObject(), CLLocationManag
         manager.delegate = this
         manager.activityType = CLActivityTypeOtherNavigation
         applyPowerProfile()
+        seedFromCachedLocation()
+    }
+
+    private fun seedFromCachedLocation() {
+        if (_telemetryFlow.value.coordinate != null) return
+        val loc = manager.location ?: return
+        if (loc.horizontalAccuracy < 0.0) return
+        val coord = loc.coordinate.useContents { GeoCoord(latitude, longitude) }
+        if (coord.latitude == 0.0 && coord.longitude == 0.0) return
+        _telemetryFlow.value = _telemetryFlow.value.copy(
+            coordinate = coord,
+            altitudeM = loc.altitude,
+            horizontalAccuracyM = loc.horizontalAccuracy
+        )
     }
 
     actual fun setHighPowerMode(enabled: Boolean) {
@@ -106,6 +120,7 @@ actual class LocationProvider actual constructor() : NSObject(), CLLocationManag
 
     actual fun startTracking() {
         manager.requestWhenInUseAuthorization()
+        seedFromCachedLocation()
         manager.startUpdatingLocation()
         if (CLLocationManager.headingAvailable()) {
             manager.startUpdatingHeading()

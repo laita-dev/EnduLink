@@ -18,6 +18,8 @@ import com.oscar.endulink.platform.TftNotificationTextLayout
 import com.oscar.endulink.platform.TftPhoneNotification
 import com.oscar.endulink.platform.getPlatformBatteryStatus
 import com.oscar.endulink.platform.withLock
+import com.oscar.endulink.ride.RideInfoHub
+import com.oscar.endulink.ride.RouteProgressFormat
 import com.oscar.endulink.tiles.MapLayer
 import com.oscar.endulink.tiles.TileCoord
 import com.oscar.endulink.tiles.TileMath
@@ -195,6 +197,17 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         isAntiAlias = true
     }
     private val notifIconPath = Path()
+    private val nightVeilPaint = Paint().apply { style = PaintingStyle.Fill }
+    private val rideBadgeBgPaint = Paint().apply {
+        style = PaintingStyle.Fill
+        isAntiAlias = true
+    }
+    private val rideBadgeStrokePaint = Paint().apply {
+        style = PaintingStyle.Stroke
+        strokeCap = StrokeCap.Round
+        isAntiAlias = true
+    }
+    private val rideIconPath = Path()
 
     private var lastBatteryCheckMs: Long = 0L
     private var cachedBatteryStatus: BatteryStatus = BatteryStatus()
@@ -521,6 +534,16 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
                     }
                 }
             }
+        }
+
+        // 3b. Modo noche gradual sobre las teselas del mapa (mantiene tracks, flechas y HUD nítidos)
+        val rideInfo = RideInfoHub.current
+        val nightFactor = rideInfo.effectiveNightFactor
+        if (nightFactor > 0.01f) {
+            val coverR = hypot(w, h)
+            val nightAlpha = (nightFactor * 255f).roundToInt().coerceIn(0, 140)
+            nightVeilPaint.color = Color(7, 11, 20, nightAlpha)
+            canvas.drawRect(-coverR, -coverR, coverR, coverR, nightVeilPaint)
         }
 
         // 4. Polilíneas de rutas y flechas de sentido (sin asignaciones por frame)
@@ -964,52 +987,131 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
             strokeW = 1.9f * scale * ts
         )
 
-        // 9. HUD Resumen de Enlace / Ruta / GPX (Esquina superior izquierda, sin instrucciones de giro)
+        // 9. HUD Resumen de Enlace / Ruta / GPX (Esquina superior izquierda)
         val hasRoadTiming = remainingKm != null && remainingKm > 0.0 && remainingMinutes != null
         val hasGpxRemaining = !hasRoadTiming && remainingKm != null && (remainingKm > 0.0 || routeTypeLabel == "TRACK")
-        val navBottom = battTop + 44f * scale * boxGrowth
+        val gpxProgress = if (hasGpxRemaining && rideInfo.settings.progressFormat == RouteProgressFormat.PROGRESS_BAR) {
+            rideInfo.progress
+        } else {
+            null
+        }
+        val navHeight = (if (gpxProgress != null) 58f else 44f) * scale * boxGrowth
+        val navBottom = if (hasRoadTiming || hasGpxRemaining) battTop + navHeight else battTop
         if (hasRoadTiming || hasGpxRemaining) {
-            val (topLbl, mainVal) = if (hasRoadTiming && remainingKm != null && remainingMinutes != null) {
-                val kind = routeTypeLabel ?: "RUTA"
-                val etaStr = formatTftEtaHm(remainingMinutes)
-                val kmStr = "${(remainingKm * 10.0).roundToInt() / 10.0} KM"
-                val durStr = formatTftDuration(remainingMinutes)
-                "$kind - LLEGADA $etaStr" to "$kmStr - $durStr"
+            if (gpxProgress != null) {
+                val doneStr = "${(gpxProgress.traveledKm * 10.0).roundToInt() / 10.0}"
+                val totStr = "${(gpxProgress.totalKm * 10.0).roundToInt() / 10.0}"
+                val remStr = "${(gpxProgress.remainingKm * 10.0).roundToInt() / 10.0}"
+                val fullTop = "GPX ${gpxProgress.percent}% · $doneStr/$totStr KM"
+                val shortTop = "GPX · ${gpxProgress.percent}%"
+                val mainVal = "RESTAN $remStr KM"
+
+                val navTopSize = 10f * scale * ts
+                val navMainSize = 13f * scale * ts
+                val navLeft = 14f * scale
+                val maxNavRight = clockLeft - 10f * scale
+                val maxAvailW = (maxNavRight - navLeft).coerceAtLeast(120f * scale)
+                val topLbl = if (TftVectorText.measureText(fullTop, navTopSize) + 22f * scale <= maxAvailW) {
+                    fullTop
+                } else {
+                    shortTop
+                }
+                val desiredW = maxOf(
+                    198f * scale,
+                    maxOf(
+                        TftVectorText.measureText(topLbl, navTopSize),
+                        TftVectorText.measureText(mainVal, navMainSize)
+                    ) + 24f * scale
+                )
+                val navRight = minOf(maxNavRight, navLeft + desiredW)
+                canvas.drawRoundRect(navLeft, battTop, navRight, navBottom, rBatt, rBatt, hudCardPaint)
+                canvas.drawRoundRect(navLeft, battTop, navRight, navBottom, rBatt, rBatt, hudBorderPaint)
+
+                val progColor = if (gpxProgress.percent >= 90) Color(48, 209, 88) else accentColor
+                TftVectorText.drawText(
+                    canvas = canvas,
+                    text = topLbl,
+                    x = navLeft + 10f * scale,
+                    y = battTop + 16.5f * scale * boxGrowth,
+                    size = navTopSize,
+                    color = progColor,
+                    strokeW = 1.5f * scale * ts
+                )
+                TftVectorText.drawText(
+                    canvas = canvas,
+                    text = mainVal,
+                    x = navLeft + 10f * scale,
+                    y = battTop + 37.5f * scale * boxGrowth,
+                    size = navMainSize,
+                    color = Color.White,
+                    strokeW = 1.9f * scale * ts
+                )
+
+                val barLeft = navLeft + 10f * scale
+                val barRight = navRight - 10f * scale
+                val barBottom = navBottom - 7f * scale * boxGrowth
+                val barTop = barBottom - 5.5f * scale * boxGrowth.coerceAtMost(1.15f)
+                val barR = 2.8f * scale
+                if (barRight > barLeft + 20f * scale) {
+                    rideBadgeBgPaint.color = Color(255, 255, 255, 58)
+                    canvas.drawRoundRect(barLeft, barTop, barRight, barBottom, barR, barR, rideBadgeBgPaint)
+                    val fillW = (barRight - barLeft) * gpxProgress.fraction.coerceIn(0f, 1f)
+                    if (fillW > 2f * scale) {
+                        rideBadgeBgPaint.color = progColor
+                        canvas.drawRoundRect(
+                            barLeft,
+                            barTop,
+                            barLeft + maxOf(5f * scale, fillW),
+                            barBottom,
+                            barR,
+                            barR,
+                            rideBadgeBgPaint
+                        )
+                    }
+                }
             } else {
-                val kmStr = "${((remainingKm ?: 0.0) * 10.0).roundToInt() / 10.0} KM"
-                "GPX - RESTAN" to kmStr
+                val (topLbl, mainVal) = if (hasRoadTiming && remainingKm != null && remainingMinutes != null) {
+                    val kind = routeTypeLabel ?: "RUTA"
+                    val etaStr = formatTftEtaHm(remainingMinutes)
+                    val kmStr = "${(remainingKm * 10.0).roundToInt() / 10.0} KM"
+                    val durStr = formatTftDuration(remainingMinutes)
+                    "$kind - LLEGADA $etaStr" to "$kmStr - $durStr"
+                } else {
+                    val kmStr = "${((remainingKm ?: 0.0) * 10.0).roundToInt() / 10.0} KM"
+                    "GPX - RESTAN" to kmStr
+                }
+
+                val navTopSize = 9.5f * scale * ts
+                val navMainSize = 12.5f * scale * ts
+                val navLeft = 14f * scale
+                val maxNavRight = clockLeft - 10f * scale
+                val desiredW = maxOf(
+                    (if (hasRoadTiming) 244f else 156f) * scale,
+                    maxOf(TftVectorText.measureText(topLbl, navTopSize), TftVectorText.measureText(mainVal, navMainSize)) + 24f * scale
+                )
+                val navRight = minOf(maxNavRight, navLeft + desiredW)
+                canvas.drawRoundRect(navLeft, battTop, navRight, navBottom, rBatt, rBatt, hudCardPaint)
+                canvas.drawRoundRect(navLeft, battTop, navRight, navBottom, rBatt, rBatt, hudBorderPaint)
+
+                TftVectorText.drawText(
+                    canvas = canvas,
+                    text = topLbl,
+                    x = navLeft + 10f * scale,
+                    y = battTop + 17f * scale * boxGrowth,
+                    size = navTopSize,
+                    color = accentColor,
+                    strokeW = 1.4f * scale * ts
+                )
+                TftVectorText.drawText(
+                    canvas = canvas,
+                    text = mainVal,
+                    x = navLeft + 10f * scale,
+                    y = navBottom - 10f * scale * boxGrowth,
+                    size = navMainSize,
+                    color = Color.White,
+                    strokeW = 1.8f * scale * ts
+                )
             }
-
-            val navTopSize = 9.5f * scale * ts
-            val navMainSize = 12.5f * scale * ts
-            val navLeft = 14f * scale
-            val maxNavRight = clockLeft - 10f * scale
-            val desiredW = maxOf(
-                (if (hasRoadTiming) 244f else 156f) * scale,
-                maxOf(TftVectorText.measureText(topLbl, navTopSize), TftVectorText.measureText(mainVal, navMainSize)) + 24f * scale
-            )
-            val navRight = minOf(maxNavRight, navLeft + desiredW)
-            canvas.drawRoundRect(navLeft, battTop, navRight, navBottom, rBatt, rBatt, hudCardPaint)
-            canvas.drawRoundRect(navLeft, battTop, navRight, navBottom, rBatt, rBatt, hudBorderPaint)
-
-            TftVectorText.drawText(
-                canvas = canvas,
-                text = topLbl,
-                x = navLeft + 10f * scale,
-                y = battTop + 17f * scale * boxGrowth,
-                size = navTopSize,
-                color = accentColor,
-                strokeW = 1.4f * scale * ts
-            )
-            TftVectorText.drawText(
-                canvas = canvas,
-                text = mainVal,
-                x = navLeft + 10f * scale,
-                y = navBottom - 10f * scale * boxGrowth,
-                size = navMainSize,
-                color = Color.White,
-                strokeW = 1.8f * scale * ts
-            )
         }
 
         // 9b. Contador discreto de grupo en HUD (debajo de hora/batería)
@@ -1017,7 +1119,8 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         val grpLeft = w - grpBoxWidth - 14f * scale
         val grpTop = battBottom + 6f * scale
         val grpBottom = grpTop + 26f * scale
-        if (groupActiveCount > 0 && config.showGroupHudBadgeOnTft) {
+        val showGrpBadge = groupActiveCount > 0 && config.showGroupHudBadgeOnTft
+        if (showGrpBadge) {
             canvas.drawRoundRect(grpLeft, grpTop, w - 14f * scale, grpBottom, 8f * scale, 8f * scale, hudCardPaint)
             canvas.drawRoundRect(grpLeft, grpTop, w - 14f * scale, grpBottom, 8f * scale, 8f * scale, hudBorderPaint)
             val hasAnyAlert = groupMembers.any { it.status.isAlert }
@@ -1152,7 +1255,11 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         }
 
         // 9d. Notificación emergente del móvil (Heads-up banner temporal)
-        if (config.showPhoneNotificationsOnTft && activeNotification != null) {
+        val nowSceneMs = Clock.System.now().toEpochMilliseconds()
+        val isPhoneNotifShowing = config.showPhoneNotificationsOnTft &&
+            activeNotification != null &&
+            activeNotification.isActive(nowSceneMs)
+        if (isPhoneNotifShowing && activeNotification != null) {
             drawPhoneNotificationBanner(
                 canvas = canvas,
                 w = w,
@@ -1160,6 +1267,159 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
                 notif = activeNotification,
                 alertBannerBottomPx = alertBannerBottomPx
             )
+        }
+
+        // 9d-2. Avisos de pendiente próxima (izquierda) y luz restante antes del ocaso (derecha) en TFT
+        if (!isPhoneNotifShowing) {
+            val activeSlope = if (rideInfo.settings.showSlopeWarnings) rideInfo.slope else null
+            var leftLimitForRightPill = 14f * scale
+            if (activeSlope != null && (alertBanner == null || !alertBanner.isExpanded)) {
+                val slopeTop = when {
+                    alertBannerBottomPx > 0f -> alertBannerBottomPx + 6f * scale
+                    hasRoadTiming || hasGpxRemaining -> navBottom + 6f * scale
+                    else -> battTop
+                }
+                val slopeH = 44f * scale * boxGrowth
+                val slopeBottom = slopeTop + slopeH
+                val isClimb = activeSlope.isClimb
+                val absGrade = kotlin.math.abs(activeSlope.gradePercent)
+                val isExtreme = absGrade >= 18
+                val headerTxt = if (isClimb) "SUBIDA PROXIMA" else "BAJADA PROXIMA"
+                val valTxt = "${if (isClimb) "+" else "-"}$absGrade% EN ${activeSlope.distanceAheadMeters} M"
+
+                val hdrSize = 9.5f * scale * ts
+                val valSize = 12.5f * scale * ts
+                val textW = maxOf(
+                    TftVectorText.measureText(headerTxt, hdrSize),
+                    TftVectorText.measureText(valTxt, valSize)
+                )
+                val desiredW = maxOf(176f * scale, 36f * scale + textW + 14f * scale)
+                val maxSlopeRight = if (showGrpBadge && slopeTop < grpBottom + 4f * scale) {
+                    grpLeft - 8f * scale
+                } else {
+                    w - 14f * scale
+                }
+                val slopeLeft = 14f * scale
+                val slopeRight = minOf(maxSlopeRight, slopeLeft + desiredW)
+                if (slopeRight > 90f * scale) {
+                    leftLimitForRightPill = slopeRight + 8f * scale
+                    rideBadgeBgPaint.color = when {
+                        isClimb && isExtreme -> Color(185, 24, 24, 242)
+                        isClimb -> Color(188, 68, 8, 242)
+                        else -> Color(152, 92, 0, 242)
+                    }
+                    rideBadgeStrokePaint.color = when {
+                        isClimb && isExtreme -> Color(255, 115, 95)
+                        isClimb -> Color(255, 179, 64)
+                        else -> Color(255, 214, 10)
+                    }
+                    rideBadgeStrokePaint.strokeWidth = 1.8f * scale
+                    val cr = 10f * scale
+                    canvas.drawRoundRect(slopeLeft, slopeTop, slopeRight, slopeBottom, cr, cr, rideBadgeBgPaint)
+                    canvas.drawRoundRect(slopeLeft, slopeTop, slopeRight, slopeBottom, cr, cr, rideBadgeStrokePaint)
+
+                    val icX = slopeLeft + 19f * scale
+                    val icY = (slopeTop + slopeBottom) * 0.5f
+                    val triR = 7.2f * scale * boxGrowth.coerceAtMost(1.15f)
+                    rideIconPath.reset()
+                    if (isClimb) {
+                        rideIconPath.moveTo(icX, icY - triR)
+                        rideIconPath.lineTo(icX + triR, icY + triR * 0.85f)
+                        rideIconPath.lineTo(icX - triR, icY + triR * 0.85f)
+                    } else {
+                        rideIconPath.moveTo(icX - triR, icY - triR * 0.85f)
+                        rideIconPath.lineTo(icX + triR, icY - triR * 0.85f)
+                        rideIconPath.lineTo(icX, icY + triR)
+                    }
+                    rideIconPath.close()
+                    rideBadgeBgPaint.color = Color.White
+                    canvas.drawPath(rideIconPath, rideBadgeBgPaint)
+
+                    TftVectorText.drawText(
+                        canvas = canvas,
+                        text = headerTxt,
+                        x = slopeLeft + 34f * scale,
+                        y = slopeTop + 16.5f * scale * boxGrowth,
+                        size = hdrSize,
+                        color = Color(255, 232, 145),
+                        strokeW = 1.5f * scale * ts
+                    )
+                    TftVectorText.drawText(
+                        canvas = canvas,
+                        text = valTxt,
+                        x = slopeLeft + 34f * scale,
+                        y = slopeBottom - 9.5f * scale * boxGrowth,
+                        size = valSize,
+                        color = Color.White,
+                        strokeW = 1.95f * scale * ts
+                    )
+                }
+            }
+
+            val daylight = rideInfo.daylight
+            if (rideInfo.settings.showSunsetWarning &&
+                daylight != null &&
+                daylight.isWarningActive &&
+                (alertBanner == null || !alertBanner.isExpanded)
+            ) {
+                val mins = daylight.minutesToSunset
+                val sunTxt = when {
+                    mins <= 0 -> "OCASO AHORA"
+                    mins >= 60 -> {
+                        val hPart = mins / 60
+                        val mPart = mins % 60
+                        if (mPart == 0) "OCASO ${hPart}H" else "OCASO ${hPart}H ${mPart}M"
+                    }
+                    else -> "OCASO $mins MIN"
+                }
+                val sunSize = 10.5f * scale * ts
+                val txtW = TftVectorText.measureText(sunTxt, sunSize)
+                val pillW = 28f * scale + txtW + 12f * scale
+                val pillRight = w - 14f * scale
+                val pillLeft = pillRight - pillW
+                val pillTop = (if (showGrpBadge) grpBottom else battBottom) + 6f * scale
+                val pillBottom = pillTop + 28f * scale * boxGrowth
+
+                if (pillLeft > leftLimitForRightPill) {
+                    val pr = 8f * scale
+                    rideBadgeBgPaint.color = Color(138, 72, 6, 238)
+                    rideBadgeStrokePaint.color = Color(255, 190, 50)
+                    rideBadgeStrokePaint.strokeWidth = 1.6f * scale
+                    canvas.drawRoundRect(pillLeft, pillTop, pillRight, pillBottom, pr, pr, rideBadgeBgPaint)
+                    canvas.drawRoundRect(pillLeft, pillTop, pillRight, pillBottom, pr, pr, rideBadgeStrokePaint)
+
+                    val sx = pillLeft + 14f * scale
+                    val sy = (pillTop + pillBottom) * 0.5f + 2f * scale
+                    rideBadgeStrokePaint.color = Color(255, 214, 90)
+                    rideBadgeStrokePaint.strokeWidth = 1.7f * scale
+                    canvas.drawLine(
+                        Offset(sx - 5.8f * scale, sy + 2f * scale),
+                        Offset(sx + 5.8f * scale, sy + 2f * scale),
+                        rideBadgeStrokePaint
+                    )
+                    canvas.drawArc(
+                        sx - 4f * scale,
+                        sy - 2.4f * scale,
+                        sx + 4f * scale,
+                        sy + 5.6f * scale,
+                        180f,
+                        180f,
+                        false,
+                        rideBadgeStrokePaint
+                    )
+
+                    val midY = (pillTop + pillBottom) * 0.5f
+                    TftVectorText.drawText(
+                        canvas = canvas,
+                        text = sunTxt,
+                        x = pillLeft + 25f * scale,
+                        y = midY + sunSize * 0.38f,
+                        size = sunSize,
+                        color = Color(255, 240, 200),
+                        strokeW = 1.7f * scale * ts
+                    )
+                }
+            }
         }
 
         // 9e. Advertencia configurable de salida del track GPX activo (franja inferior central libre de HUD)
@@ -2071,6 +2331,10 @@ internal object TftVectorText {
             '.', ',' -> {
                 p.moveTo(xm, y1 - h * 0.12f)
                 p.lineTo(xm, y1)
+            }
+            '·' -> {
+                p.moveTo(xm, ym - h * 0.04f)
+                p.lineTo(xm, ym + h * 0.04f)
             }
             ':' -> {
                 p.moveTo(xm, y0 + h * 0.25f)

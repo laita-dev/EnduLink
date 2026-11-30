@@ -92,4 +92,26 @@ class RoadRouterTest {
         assertEquals(1100.0, route.asGPXRoute.points.first().elevation)
         assertEquals(1285.0, route.asGPXRoute.points.last().elevation)
     }
+
+    @Test
+    fun testOsrmEndpointCascadeCoversOffRoadAndRoadProfiles() {
+        val coords = "-1.14402,42.22054;-1.10000,42.25000"
+
+        val enduroUrls = RoadRouter.osrmEndpointUrls(RouteTerrainProfile.ENDURO_HARD, coords, "3")
+        assertEquals(3, enduroUrls.size)
+        assertTrue(enduroUrls[0].startsWith("https://routing.openstreetmap.de/routed-foot/route/v1/driving/"))
+        assertTrue(enduroUrls[1].startsWith("https://routing.openstreetmap.de/routed-bike/route/v1/driving/"))
+        assertTrue(enduroUrls[2].startsWith("https://router.project-osrm.org/route/v1/driving/"))
+
+        val trailUrls = RoadRouter.osrmEndpointUrls(RouteTerrainProfile.TRAIL_EASY, coords, "false")
+        assertEquals(3, trailUrls.size)
+        assertTrue(trailUrls[0].startsWith("https://routing.openstreetmap.de/routed-bike/route/v1/driving/"))
+        assertTrue(trailUrls[1].startsWith("https://routing.openstreetmap.de/routed-car/route/v1/driving/"))
+        assertTrue(trailUrls[2].startsWith("https://router.project-osrm.org/route/v1/driving/"))
+
+        val roadUrls = RoadRouter.osrmEndpointUrls(RouteTerrainProfile.ROAD_FAST, coords, "3")
+        assertEquals(2, roadUrls.size)
+        assertTrue(roadUrls[0].startsWith("https://router.project-osrm.org/route/v1/driving/"))
+        assertTrue(roadUrls[1].startsWith("https://routing.openstreetmap.de/routed-car/route/v1/driving/"))
+    }
 }

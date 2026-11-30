@@ -195,7 +195,10 @@ fun InteractiveMap(
     val currentIsPickingOnMap by rememberUpdatedState(isPickingOnMap)
     val currentLayer by rememberUpdatedState(layer)
     val currentPinScale by rememberUpdatedState(pinScale)
-    val useNativeBackdrop = isNativeAppleMapsSupported() && layer == MapLayer.CARRETERAS
+    // En iOS 16+, MKMapView cambia a globo 3D esférico con zoom lejano (< 12.5), lo que desalinea
+    // tracks GPX y la flecha GPS (proyectados en Web Mercator 2D). Con zoom < 12.5 usamos teselas
+    // Web Mercator 2D exactas y con zoom >= 12.5 mantenemos Apple Maps nativo de alta nitidez.
+    val useNativeBackdrop = isNativeAppleMapsSupported() && layer == MapLayer.CARRETERAS && zoom >= 12.5
     val density = LocalDensity.current.density.toDouble().coerceAtLeast(1.0)
     val baseTileDp = if (layer.isRetina512) 148.dp else 132.dp
     val baseTilePoints = with(LocalDensity.current) {

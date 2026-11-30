@@ -3,6 +3,7 @@ package com.oscar.endulink.ui
 import com.oscar.endulink.bike.*
 import com.oscar.endulink.group.*
 import com.oscar.endulink.platform.*
+import com.oscar.endulink.ride.*
 import com.oscar.endulink.tiles.*
 import com.oscar.endulink.trail.*
 import kotlinx.coroutines.*
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.datetime.Clock
 import kotlin.math.roundToInt
 
@@ -256,6 +258,17 @@ class EnduController {
     private val _appDisplaySettings = MutableStateFlow(AppDisplaySettings())
     val appDisplaySettings: StateFlow<AppDisplaySettings> = _appDisplaySettings.asStateFlow()
 
+    // Funciones de asistencia en ruta (progreso GPX, pendientes, ocaso y modo noche gradual)
+    private val _rideSettings = MutableStateFlow(RideSettings())
+    val rideSettings: StateFlow<RideSettings> = _rideSettings.asStateFlow()
+    val rideInfo: StateFlow<RideInfo> = RideInfoHub.state
+    private var lastSunCalcEpochMs: Long = 0L
+    private var lastSunCalcCoord: GeoCoord? = null
+    private var lastSunWarnMinutes: Int = -1
+    private var cachedDaylight: DaylightInfo? = null
+    private var lastPersistedCoord: GeoCoord? = null
+    private var lastCoordPersistMs: Long = 0L
+
     private val _livePreviewBitmap = MutableStateFlow<androidx.compose.ui.graphics.ImageBitmap?>(null)
     val livePreviewBitmap: StateFlow<androidx.compose.ui.graphics.ImageBitmap?> = _livePreviewBitmap.asStateFlow()
 
@@ -319,7 +332,14 @@ class EnduController {
         // Cargar ajustes, waypoints y tracks GPX persistidos en almacenamiento local
         val savedSettings = SettingsStore.loadSettings()
         val normalizedDisplay = savedSettings.appDisplaySettings.normalized()
+        val normalizedRide = savedSettings.rideSettings.normalized()
         _appDisplaySettings.value = normalizedDisplay
+        _rideSettings.value = normalizedRide
+        lastPersistedCoord = savedSettings.lastKnownCoordinate
+        val initialCoord = locationProvider.currentTelemetry.coordinate ?: savedSettings.lastKnownCoordinate
+        if (initialCoord != null) {
+            _mapCenter.value = initialCoord
+        }
         EnduPalette.applyAccentArgb(normalizedDisplay.accentColorArgb)
         _selectedLayer.value = MapLayer.fromRaw(savedSettings.selectedLayerRaw)
         val mergedBikeConfig = savedSettings.bikeMapConfig.copy(
@@ -427,8 +447,24 @@ class EnduController {
                 if (_isRecording.value) {
                     _recordingStats.value = getRecordingStats()
                 }
+                if (tick % 30 == 0) {
+                    recomputeRideInfo(forceSunRefresh = true)
+                }
                 tick++
                 delay(1000)
+            }
+        }
+
+        // Sincronización reactiva de progreso GPX, pendientes próximas y luz solar hacia móvil y TFT
+        scope.launch {
+            combine(
+                _activeRouteFlow,
+                _trackProgress,
+                _approachRoadRoute,
+                _destinationRouteOptions,
+                _rideSettings
+            ) { _, _, _, _, _ -> Unit }.collect {
+                recomputeRideInfo(forceSunRefresh = false)
             }
         }
 
@@ -460,6 +496,15 @@ class EnduController {
                     groupManager.updateFallbackCoordinate(pos)
                     if (coordChanged && _followMode.value != MapFollowMode.FREE && _mapCenter.value.distanceTo(pos) >= 0.6) {
                         _mapCenter.value = pos
+                    }
+                    if (coordChanged) {
+                        val nowPersistMs = Clock.System.now().toEpochMilliseconds()
+                        val prevSaved = lastPersistedCoord
+                        if (prevSaved == null || (prevSaved.distanceTo(pos) >= 150.0 && nowPersistMs - lastCoordPersistMs >= 25_000L)) {
+                            lastPersistedCoord = pos
+                            lastCoordPersistMs = nowPersistMs
+                            persistSettings()
+                        }
                     }
 
                     // Grabación REC
@@ -845,8 +890,80 @@ class EnduController {
             bikeQr = _bikeQr.value,
             allowLocalLanTesting = _allowLocalLanTesting.value,
             groupConfig = groupManager.config.value,
-            appDisplaySettings = _appDisplaySettings.value
+            appDisplaySettings = _appDisplaySettings.value,
+            rideSettings = _rideSettings.value,
+            lastKnownCoordinate = lastPersistedCoord ?: riderTelemetry.value.coordinate
         )
+    }
+
+    private fun recomputeRideInfo(forceSunRefresh: Boolean) {
+        val settings = _rideSettings.value
+        val activeGpx = selectedRoute?.takeIf {
+            it.isVisible && destinationRoadRoute == null && _approachRoadRoute.value == null
+        }
+        val riderCoord = riderTelemetry.value.coordinate
+        val rawTp = _trackProgress.value
+        val effectiveTp = when {
+            activeGpx == null -> null
+            rawTp != null && (rawTp.routeId.isEmpty() || rawTp.routeId == activeGpx.id) -> rawTp
+            riderCoord != null -> RouteNavigator.calculateProgress(activeGpx, riderCoord)
+            else -> null
+        }
+
+        val progress = when {
+            activeGpx == null || activeGpx.points.size < 2 || activeGpx.totalDistanceKm <= 0.01 -> null
+            effectiveTp != null -> RouteProgressCalculator.computeProgress(activeGpx, effectiveTp)
+            else -> RouteProgressInfo(
+                traveledKm = 0.0,
+                remainingKm = activeGpx.totalDistanceKm,
+                totalKm = activeGpx.totalDistanceKm,
+                percent = 0,
+                fraction = 0f
+            )
+        }
+
+        val slope = if (settings.showSlopeWarnings && activeGpx != null && effectiveTp != null) {
+            RouteProgressCalculator.computeSlopeWarning(
+                route = activeGpx,
+                trackProgress = effectiveTp,
+                thresholdPct = settings.slopeWarningThresholdPct
+            )
+        } else {
+            null
+        }
+
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val refCoord = riderCoord ?: _mapCenter.value
+        val movedFar = lastSunCalcCoord?.let { it.distanceTo(refCoord) > 1500.0 } ?: true
+        val warnChanged = lastSunWarnMinutes != settings.sunsetWarningMinutes
+        if (forceSunRefresh || cachedDaylight == null || movedFar || warnChanged || nowMs - lastSunCalcEpochMs >= 30_000L) {
+            cachedDaylight = SunCalculator.compute(
+                latitude = refCoord.latitude,
+                longitude = refCoord.longitude,
+                nowEpochMs = nowMs,
+                warningMinutes = settings.sunsetWarningMinutes
+            )
+            lastSunCalcEpochMs = nowMs
+            lastSunCalcCoord = refCoord
+            lastSunWarnMinutes = settings.sunsetWarningMinutes
+        }
+
+        RideInfoHub.update {
+            RideInfo(
+                settings = settings,
+                progress = progress,
+                slope = slope,
+                daylight = cachedDaylight
+            )
+        }
+    }
+
+    fun updateRideSettings(transform: (RideSettings) -> RideSettings) {
+        val updated = transform(_rideSettings.value).normalized()
+        _rideSettings.value = updated
+        recomputeRideInfo(forceSunRefresh = true)
+        persistSettings()
+        refreshStaticPreview()
     }
 
     private fun syncBikeConfigWithDisplaySettings(display: AppDisplaySettings) {
@@ -870,7 +987,9 @@ class EnduController {
 
     fun resetAppDisplaySettings() {
         val defaults = AppDisplaySettings()
+        val rideDefaults = RideSettings()
         _appDisplaySettings.value = defaults
+        _rideSettings.value = rideDefaults
         EnduPalette.applyAccentArgb(defaults.accentColorArgb)
         _bikeMapConfig.value = _bikeMapConfig.value.copy(
             showGpxOffTrackWarning = true,
@@ -880,6 +999,7 @@ class EnduController {
             trackStrokeScale = defaults.trackStrokeScale,
             showTrackDirectionArrows = defaults.showTrackDirectionArrows
         )
+        recomputeRideInfo(forceSunRefresh = true)
         persistSettings()
         refreshStaticPreview()
     }

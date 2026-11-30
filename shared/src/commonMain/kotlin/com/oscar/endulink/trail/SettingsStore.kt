@@ -3,6 +3,7 @@ package com.oscar.endulink.trail
 import com.oscar.endulink.bike.BikeMapConfig
 import com.oscar.endulink.bike.BikeQr
 import com.oscar.endulink.group.GroupConfig
+import com.oscar.endulink.ride.RideSettings
 import com.oscar.endulink.tiles.MapLayer
 import com.oscar.endulink.tiles.PlatformPaths
 import com.oscar.endulink.tiles.TileDiskStorage
@@ -221,7 +222,9 @@ data class PersistedSettings(
     val allowLocalLanTesting: Boolean = true,
     val lanTestingDefaultApplied: Boolean = false,
     val groupConfig: GroupConfig = GroupConfig(),
-    val appDisplaySettings: AppDisplaySettings = AppDisplaySettings()
+    val appDisplaySettings: AppDisplaySettings = AppDisplaySettings(),
+    val rideSettings: RideSettings = RideSettings(),
+    val lastKnownCoordinate: GeoCoord? = null
 )
 
 object SettingsStore {
@@ -238,7 +241,11 @@ object SettingsStore {
     internal fun decodeSettings(rawJson: String): PersistedSettings {
         val parsed = json.decodeFromString<PersistedSettings>(rawJson)
         val normalizedDisplay = parsed.appDisplaySettings.normalized()
-        val withNormalized = parsed.copy(appDisplaySettings = normalizedDisplay)
+        val normalizedRide = parsed.rideSettings.normalized()
+        val withNormalized = parsed.copy(
+            appDisplaySettings = normalizedDisplay,
+            rideSettings = normalizedRide
+        )
         return if (withNormalized.lanTestingDefaultApplied) {
             withNormalized
         } else {
@@ -262,7 +269,9 @@ object SettingsStore {
         bikeQr: BikeQr? = null,
         allowLocalLanTesting: Boolean = true,
         groupConfig: GroupConfig = GroupConfig(),
-        appDisplaySettings: AppDisplaySettings = AppDisplaySettings()
+        appDisplaySettings: AppDisplaySettings = AppDisplaySettings(),
+        rideSettings: RideSettings = RideSettings(),
+        lastKnownCoordinate: GeoCoord? = null
     ) {
         try {
             val payload = PersistedSettings(
@@ -272,7 +281,9 @@ object SettingsStore {
                 allowLocalLanTesting = allowLocalLanTesting,
                 lanTestingDefaultApplied = true,
                 groupConfig = groupConfig,
-                appDisplaySettings = appDisplaySettings.normalized()
+                appDisplaySettings = appDisplaySettings.normalized(),
+                rideSettings = rideSettings.normalized(),
+                lastKnownCoordinate = lastKnownCoordinate
             )
             TileDiskStorage.writeBytes(getFilePath(), json.encodeToString(payload).encodeToByteArray())
         } catch (_: Exception) {}
