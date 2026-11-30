@@ -76,6 +76,46 @@ actual class LocationProvider actual constructor() : LocationListener, SensorEve
     @kotlin.concurrent.Volatile
     private var headingFastMode: Boolean = false
 
+    init {
+        seedFromLastKnownLocation()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun seedFromLastKnownLocation() {
+        if (_telemetryFlow.value.coordinate != null) return
+        val ctx = context ?: return
+        val lm = (locationManager ?: ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager) ?: return
+        val providers = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            add(LocationManager.PASSIVE_PROVIDER)
+        }
+        var best: Location? = null
+        for (provider in providers) {
+            val loc = try {
+                lm.getLastKnownLocation(provider)
+            } catch (_: SecurityException) {
+                null
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            if (loc.latitude == 0.0 && loc.longitude == 0.0) continue
+            if (best == null || loc.time > best.time) {
+                best = loc
+            }
+        }
+        best?.let { loc ->
+            _telemetryFlow.value = _telemetryFlow.value.copy(
+                coordinate = GeoCoord(loc.latitude, loc.longitude),
+                altitudeM = if (loc.hasAltitude()) loc.altitude else _telemetryFlow.value.altitudeM,
+                horizontalAccuracyM = if (loc.hasAccuracy()) loc.accuracy.toDouble() else 50.0
+            )
+        }
+    }
+
     private fun getCachedDisplayRotation(nowMs: Long): Int {
         if (nowMs - lastDisplayRotationCheckMs < 500L && lastDisplayRotationCheckMs != 0L) {
             return cachedDisplayRotation
@@ -102,6 +142,7 @@ actual class LocationProvider actual constructor() : LocationListener, SensorEve
         locationManager = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         sensorManager = ctx.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        seedFromLastKnownLocation()
         isTrackingActive = true
         runOnMainLooper { applyTrackingConfiguration() }
     }

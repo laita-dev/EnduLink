@@ -30,6 +30,8 @@ import com.oscar.endulink.group.GroupTftLayout
 import com.oscar.endulink.group.RiderStatus
 import com.oscar.endulink.group.SharedGroupTrack
 import com.oscar.endulink.platform.RiderTelemetry
+import com.oscar.endulink.ride.RideInfo
+import com.oscar.endulink.ride.RouteProgressFormat
 import com.oscar.endulink.trail.AppDisplaySettings
 import com.oscar.endulink.trail.CalculatedRoadRoute
 import com.oscar.endulink.trail.GPXRoute
@@ -118,6 +120,7 @@ fun HudOverlay(
     showGpxOffTrackWarning: Boolean = true,
     onDisableGpxOffTrackWarning: () -> Unit = {},
     displaySettings: AppDisplaySettings = AppDisplaySettings(),
+    rideInfo: RideInfo = RideInfo(),
     hasUpdateAvailable: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -162,6 +165,7 @@ fun HudOverlay(
             isOffGpxTrack = isOffGpxTrack,
             showGpxOffTrackWarning = showGpxOffTrackWarning,
             displaySettings = displaySettings,
+            rideInfo = rideInfo,
             hasUpdateAvailable = hasUpdateAvailable,
             fontScale = fontScale,
             cardFontScale = cardFontScale,
@@ -338,6 +342,7 @@ private fun HudTopSection(
     isOffGpxTrack: Boolean,
     showGpxOffTrackWarning: Boolean,
     displaySettings: AppDisplaySettings,
+    rideInfo: RideInfo,
     hasUpdateAvailable: Boolean,
     fontScale: Float,
     cardFontScale: Float,
@@ -557,7 +562,36 @@ private fun HudTopSection(
                             )
                         }
                     }
+
+                    if (activeRoad == null &&
+                        rideInfo.settings.progressFormat == RouteProgressFormat.PROGRESS_BAR &&
+                        rideInfo.progress != null
+                    ) {
+                        RouteProgressInlineSection(
+                            progress = rideInfo.progress,
+                            fontScale = cardFontScale
+                        )
+                    }
                 }
+            } else if (!isPickingOnMap &&
+                selectedRoute != null &&
+                approachRoute == null &&
+                roadOptions.isEmpty() &&
+                rideInfo.settings.progressFormat == RouteProgressFormat.PROGRESS_BAR &&
+                rideInfo.progress != null
+            ) {
+                StandaloneRouteProgressCard(
+                    progress = rideInfo.progress,
+                    fontScale = cardFontScale
+                )
+            }
+
+            if (!isPickingOnMap) {
+                RideEnvironmentAlertsSection(
+                    slope = if (rideInfo.settings.showSlopeWarnings) rideInfo.slope else null,
+                    daylight = if (rideInfo.settings.showSunsetWarning) rideInfo.daylight else null,
+                    fontScale = cardFontScale
+                )
             }
 
             // Banner en vivo durante Grabación REC

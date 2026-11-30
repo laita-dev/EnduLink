@@ -14,6 +14,8 @@ import com.oscar.endulink.platform.TftNotificationCategory
 import com.oscar.endulink.platform.TftNotificationTextLayout
 import com.oscar.endulink.platform.TftPhoneNotification
 import com.oscar.endulink.platform.getPlatformBatteryStatus
+import com.oscar.endulink.ride.RideInfoHub
+import com.oscar.endulink.ride.RouteProgressFormat
 import com.oscar.endulink.tiles.MapLayer
 import com.oscar.endulink.tiles.TileCoord
 import com.oscar.endulink.tiles.TileMath
@@ -110,6 +112,27 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
     private val tmpTagRect = RectF()
     private val groupArrowPath = Path()
     private val groupRect = RectF()
+    private val nightVeilPaint = Paint().apply { style = Paint.Style.FILL }
+    private val rideBadgeBgPaint = Paint().apply {
+        style = Paint.Style.FILL
+        isAntiAlias = true
+    }
+    private val rideBadgeStrokePaint = Paint().apply {
+        style = Paint.Style.STROKE
+        isAntiAlias = true
+    }
+    private val rideTitlePaint = Paint().apply {
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        isAntiAlias = true
+    }
+    private val rideValuePaint = Paint().apply {
+        color = android.graphics.Color.WHITE
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        isAntiAlias = true
+    }
+    private val rideIconPath = Path()
+    private val rideRect = RectF()
+    private val rideBarRect = RectF()
 
     private fun getOrQueueTileBitmap(coord: TileCoord, allowAsyncFetch: Boolean): Bitmap? {
         decodedTileCache.get(coord)?.let { return it }
@@ -601,6 +624,16 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
             }
         }
 
+        // 3b. Modo noche gradual sobre las teselas del mapa (mantiene tracks, flechas y HUD nítidos)
+        val rideInfo = RideInfoHub.current
+        val nightFactor = rideInfo.effectiveNightFactor
+        if (nightFactor > 0.01f) {
+            val coverR = hypot(w, h)
+            val nightAlpha = (nightFactor * 255f).roundToInt().coerceIn(0, 140)
+            nightVeilPaint.color = android.graphics.Color.argb(nightAlpha, 7, 11, 20)
+            canvas.drawRect(-coverR, -coverR, coverR, coverR, nightVeilPaint)
+        }
+
         // 4. Polilíneas de rutas y flechas de sentido (cero asignaciones por frame)
         val accentInt = com.oscar.endulink.ui.EnduPalette.accentArgb.toInt()
         routePaint.color = accentInt
@@ -978,38 +1011,93 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
         }
         canvas.drawText(pctStr, textX, pillBaselineY, batteryTextPaint)
 
-        // 9. HUD de Moto: Resumen de Enlace / Ruta / GPX (Esquina superior izquierda, sin instrucciones de giro)
+        // 9. HUD de Moto: Resumen de Enlace / Ruta / GPX (Esquina superior izquierda)
         val hasRoadTiming = remainingKm != null && remainingKm > 0.0 && remainingMinutes != null
         val hasGpxRemaining = !hasRoadTiming && remainingKm != null && (remainingKm > 0.0 || routeTypeLabel == "TRACK")
-        val navBoxBottom = 12f + 44f * boxGrowth
+        val gpxProgress = if (hasGpxRemaining && rideInfo.settings.progressFormat == RouteProgressFormat.PROGRESS_BAR) {
+            rideInfo.progress
+        } else {
+            null
+        }
+        val navBoxHeight = if (gpxProgress != null) 58f * boxGrowth else 44f * boxGrowth
+        val navBoxBottom = if (hasRoadTiming || hasGpxRemaining) 12f + navBoxHeight else 12f
         if (hasRoadTiming || hasGpxRemaining) {
-            val (topNavLine, mainNavLine) = if (hasRoadTiming && remainingKm != null && remainingMinutes != null) {
-                val kind = routeTypeLabel ?: "RUTA"
-                val etaStr = formatTftEtaHm(remainingMinutes)
-                val kmStr = "${(remainingKm * 10.0).roundToInt() / 10.0} km"
-                val durStr = formatTftDuration(remainingMinutes)
-                "$kind · Llegada $etaStr" to "$kmStr · $durStr"
-            } else {
-                val remStr = "${((remainingKm ?: 0.0) * 10.0).roundToInt() / 10.0} km"
-                "GPX · RESTAN" to remStr
-            }
-            val neededNavW = maxOf(
-                if (hasRoadTiming) 244f else 156f,
-                maxOf(speedUnitPaint.measureText(topNavLine), textPrimaryPaint.measureText(mainNavLine)) + 24f
-            )
-            val navRight = minOf(clockBox.left - 10f, 14f + neededNavW)
-            val navBox = RectF(14f, 12f, navRight, navBoxBottom)
-            canvas.drawRoundRect(navBox, 10f, 10f, hudCardPaint)
-            canvas.drawRoundRect(navBox, 10f, 10f, hudBorderPaint)
+            if (gpxProgress != null) {
+                val doneStr = "${(gpxProgress.traveledKm * 10.0).roundToInt() / 10.0}"
+                val totStr = "${(gpxProgress.totalKm * 10.0).roundToInt() / 10.0}"
+                val remStr = "${(gpxProgress.remainingKm * 10.0).roundToInt() / 10.0}"
+                val fullTop = "GPX ${gpxProgress.percent}% · $doneStr/$totStr km"
+                val shortTop = "GPX · ${gpxProgress.percent}%"
+                val mainNavLine = "RESTAN $remStr km"
 
-            canvas.drawText(topNavLine, navBox.left + 12f, navBox.top + 17f * boxGrowth, speedUnitPaint)
-            canvas.drawText(mainNavLine, navBox.left + 12f, navBox.bottom - 10f * boxGrowth, textPrimaryPaint)
+                rideTitlePaint.textSize = 12.5f * ts
+                rideValuePaint.textSize = 16.5f * ts
+                val maxAvailW = (clockBox.left - 10f - 14f).coerceAtLeast(120f)
+                val topLine = if (rideTitlePaint.measureText(fullTop) + 24f <= maxAvailW) fullTop else shortTop
+                val neededNavW = maxOf(
+                    198f,
+                    maxOf(rideTitlePaint.measureText(topLine), rideValuePaint.measureText(mainNavLine)) + 24f
+                )
+                val navRight = minOf(clockBox.left - 10f, 14f + neededNavW)
+                val navBox = RectF(14f, 12f, navRight, navBoxBottom)
+                canvas.drawRoundRect(navBox, 10f, 10f, hudCardPaint)
+                canvas.drawRoundRect(navBox, 10f, 10f, hudBorderPaint)
+
+                val progColor = if (gpxProgress.percent >= 90) {
+                    android.graphics.Color.rgb(48, 209, 88)
+                } else {
+                    accentInt
+                }
+                rideTitlePaint.color = progColor
+                canvas.drawText(topLine, navBox.left + 12f, navBox.top + 16.5f * boxGrowth, rideTitlePaint)
+                rideValuePaint.color = android.graphics.Color.WHITE
+                canvas.drawText(mainNavLine, navBox.left + 12f, navBox.top + 37.5f * boxGrowth, rideValuePaint)
+
+                val barLeft = navBox.left + 12f
+                val barRight = navBox.right - 12f
+                val barBottom = navBox.bottom - 7f * boxGrowth
+                val barTop = barBottom - 5.5f * boxGrowth.coerceAtMost(1.15f)
+                if (barRight > barLeft + 20f) {
+                    rideBarRect.set(barLeft, barTop, barRight, barBottom)
+                    rideBadgeBgPaint.color = android.graphics.Color.argb(58, 255, 255, 255)
+                    canvas.drawRoundRect(rideBarRect, 3f, 3f, rideBadgeBgPaint)
+                    val fillW = (barRight - barLeft) * gpxProgress.fraction.coerceIn(0f, 1f)
+                    if (fillW > 2f) {
+                        rideBarRect.set(barLeft, barTop, barLeft + maxOf(5f, fillW), barBottom)
+                        rideBadgeBgPaint.color = progColor
+                        canvas.drawRoundRect(rideBarRect, 3f, 3f, rideBadgeBgPaint)
+                    }
+                }
+            } else {
+                val (topNavLine, mainNavLine) = if (hasRoadTiming && remainingKm != null && remainingMinutes != null) {
+                    val kind = routeTypeLabel ?: "RUTA"
+                    val etaStr = formatTftEtaHm(remainingMinutes)
+                    val kmStr = "${(remainingKm * 10.0).roundToInt() / 10.0} km"
+                    val durStr = formatTftDuration(remainingMinutes)
+                    "$kind · Llegada $etaStr" to "$kmStr · $durStr"
+                } else {
+                    val remStr = "${((remainingKm ?: 0.0) * 10.0).roundToInt() / 10.0} km"
+                    "GPX · RESTAN" to remStr
+                }
+                val neededNavW = maxOf(
+                    if (hasRoadTiming) 244f else 156f,
+                    maxOf(speedUnitPaint.measureText(topNavLine), textPrimaryPaint.measureText(mainNavLine)) + 24f
+                )
+                val navRight = minOf(clockBox.left - 10f, 14f + neededNavW)
+                val navBox = RectF(14f, 12f, navRight, navBoxBottom)
+                canvas.drawRoundRect(navBox, 10f, 10f, hudCardPaint)
+                canvas.drawRoundRect(navBox, 10f, 10f, hudBorderPaint)
+
+                canvas.drawText(topNavLine, navBox.left + 12f, navBox.top + 17f * boxGrowth, speedUnitPaint)
+                canvas.drawText(mainNavLine, navBox.left + 12f, navBox.bottom - 10f * boxGrowth, textPrimaryPaint)
+            }
         }
 
         // 9b. Contador discreto de grupo en HUD (debajo de hora/batería)
         val grpTop = topPillBottom + 6f
+        val showGrpBadge = groupActiveCount > 0 && config.showGroupHudBadgeOnTft
         val grpBox = RectF(vw - 86f - 14f, grpTop, vw - 14f, grpTop + 26f)
-        if (groupActiveCount > 0 && config.showGroupHudBadgeOnTft) {
+        if (showGrpBadge) {
             canvas.drawRoundRect(grpBox, 8f, 8f, hudCardPaint)
             canvas.drawRoundRect(grpBox, 8f, 8f, hudBorderPaint)
             val hasAnyAlert = groupMembers.any { it.status.isAlert }
@@ -1125,13 +1213,128 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
         }
 
         // 9d. Notificación emergente del móvil (Heads-up banner temporal)
-        if (config.showPhoneNotificationsOnTft && activeNotification != null) {
+        val isPhoneNotifShowing = config.showPhoneNotificationsOnTft &&
+            activeNotification != null &&
+            activeNotification.isActive(System.currentTimeMillis())
+        if (isPhoneNotifShowing && activeNotification != null) {
             drawPhoneNotificationBanner(
                 canvas = canvas,
                 vw = vw,
                 notif = activeNotification,
                 alertBannerBottomVw = alertBannerBottomVw
             )
+        }
+
+        // 9d-2. Avisos de pendiente próxima (izquierda) y luz restante antes del ocaso (derecha) en TFT
+        if (!isPhoneNotifShowing) {
+            val activeSlope = if (rideInfo.settings.showSlopeWarnings) rideInfo.slope else null
+            var leftLimitForRightPill = 14f
+            if (activeSlope != null && (alertBanner == null || !alertBanner.isExpanded)) {
+                val slopeTop = when {
+                    alertBannerBottomVw > 0f -> alertBannerBottomVw + 6f
+                    hasRoadTiming || hasGpxRemaining -> navBoxBottom + 6f
+                    else -> 12f
+                }
+                val slopeH = 44f * boxGrowth
+                val slopeBottom = slopeTop + slopeH
+                val isClimb = activeSlope.isClimb
+                val absGrade = kotlin.math.abs(activeSlope.gradePercent)
+                val isExtreme = absGrade >= 18
+                val headerTxt = if (isClimb) "SUBIDA PROXIMA" else "BAJADA PROXIMA"
+                val valTxt = "${if (isClimb) "+" else "-"}$absGrade% EN ${activeSlope.distanceAheadMeters} M"
+
+                rideTitlePaint.textSize = 10.5f * ts
+                rideValuePaint.textSize = 15f * ts
+                val textW = maxOf(rideTitlePaint.measureText(headerTxt), rideValuePaint.measureText(valTxt))
+                val desiredW = maxOf(176f, 38f + textW + 14f)
+                val maxSlopeRight = if (showGrpBadge && slopeTop < grpBox.bottom + 4f) grpBox.left - 8f else vw - 14f
+                val slopeRight = minOf(maxSlopeRight, 14f + desiredW)
+                if (slopeRight > 90f) {
+                    leftLimitForRightPill = slopeRight + 8f
+                    rideRect.set(14f, slopeTop, slopeRight, slopeBottom)
+                    rideBadgeBgPaint.color = when {
+                        isClimb && isExtreme -> android.graphics.Color.argb(242, 185, 24, 24)
+                        isClimb -> android.graphics.Color.argb(242, 188, 68, 8)
+                        else -> android.graphics.Color.argb(242, 152, 92, 0)
+                    }
+                    rideBadgeStrokePaint.color = when {
+                        isClimb && isExtreme -> android.graphics.Color.rgb(255, 115, 95)
+                        isClimb -> android.graphics.Color.rgb(255, 179, 64)
+                        else -> android.graphics.Color.rgb(255, 214, 10)
+                    }
+                    rideBadgeStrokePaint.strokeWidth = 1.8f
+                    canvas.drawRoundRect(rideRect, 10f, 10f, rideBadgeBgPaint)
+                    canvas.drawRoundRect(rideRect, 10f, 10f, rideBadgeStrokePaint)
+
+                    val icX = rideRect.left + 20f
+                    val icY = rideRect.centerY()
+                    val triR = 7.5f * boxGrowth.coerceAtMost(1.15f)
+                    rideIconPath.reset()
+                    if (isClimb) {
+                        rideIconPath.moveTo(icX, icY - triR)
+                        rideIconPath.lineTo(icX + triR, icY + triR * 0.85f)
+                        rideIconPath.lineTo(icX - triR, icY + triR * 0.85f)
+                    } else {
+                        rideIconPath.moveTo(icX - triR, icY - triR * 0.85f)
+                        rideIconPath.lineTo(icX + triR, icY - triR * 0.85f)
+                        rideIconPath.lineTo(icX, icY + triR)
+                    }
+                    rideIconPath.close()
+                    rideBadgeBgPaint.color = android.graphics.Color.WHITE
+                    canvas.drawPath(rideIconPath, rideBadgeBgPaint)
+
+                    rideTitlePaint.color = android.graphics.Color.rgb(255, 232, 145)
+                    canvas.drawText(headerTxt, rideRect.left + 35f, slopeTop + 16.5f * boxGrowth, rideTitlePaint)
+                    rideValuePaint.color = android.graphics.Color.WHITE
+                    canvas.drawText(valTxt, rideRect.left + 35f, slopeBottom - 9.5f * boxGrowth, rideValuePaint)
+                }
+            }
+
+            val daylight = rideInfo.daylight
+            if (rideInfo.settings.showSunsetWarning &&
+                daylight != null &&
+                daylight.isWarningActive &&
+                (alertBanner == null || !alertBanner.isExpanded)
+            ) {
+                val mins = daylight.minutesToSunset
+                val sunTxt = when {
+                    mins <= 0 -> "OCASO AHORA"
+                    mins >= 60 -> {
+                        val hPart = mins / 60
+                        val mPart = mins % 60
+                        if (mPart == 0) "OCASO ${hPart}H" else "OCASO ${hPart}H ${mPart}M"
+                    }
+                    else -> "OCASO $mins MIN"
+                }
+                rideValuePaint.textSize = 12f * ts
+                val txtW = rideValuePaint.measureText(sunTxt)
+                val pillW = 30f + txtW + 12f
+                val pillRight = vw - 14f
+                val pillLeft = pillRight - pillW
+                val pillTop = (if (showGrpBadge) grpBox.bottom else topPillBottom) + 6f
+                val pillBottom = pillTop + 28f * boxGrowth
+
+                if (pillLeft > leftLimitForRightPill) {
+                    rideRect.set(pillLeft, pillTop, pillRight, pillBottom)
+                    rideBadgeBgPaint.color = android.graphics.Color.argb(238, 138, 72, 6)
+                    rideBadgeStrokePaint.color = android.graphics.Color.rgb(255, 190, 50)
+                    rideBadgeStrokePaint.strokeWidth = 1.6f
+                    canvas.drawRoundRect(rideRect, 8f, 8f, rideBadgeBgPaint)
+                    canvas.drawRoundRect(rideRect, 8f, 8f, rideBadgeStrokePaint)
+
+                    val sx = pillLeft + 15f
+                    val sy = rideRect.centerY() + 2f
+                    rideBadgeStrokePaint.color = android.graphics.Color.rgb(255, 214, 90)
+                    rideBadgeStrokePaint.strokeWidth = 1.8f
+                    canvas.drawLine(sx - 6f, sy + 2f, sx + 6f, sy + 2f, rideBadgeStrokePaint)
+                    rideBarRect.set(sx - 4.2f, sy - 2.5f, sx + 4.2f, sy + 5.8f)
+                    canvas.drawArc(rideBarRect, 180f, 180f, false, rideBadgeStrokePaint)
+
+                    rideValuePaint.color = android.graphics.Color.rgb(255, 240, 200)
+                    val baselineY = rideRect.centerY() + (rideValuePaint.textSize * 0.36f)
+                    canvas.drawText(sunTxt, pillLeft + 26f, baselineY, rideValuePaint)
+                }
+            }
         }
 
         // 9e. Advertencia configurable de salida del track GPX activo

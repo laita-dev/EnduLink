@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.sp
 import com.oscar.endulink.platform.ENDULINK_PRIVACY_POLICY_URL
 import com.oscar.endulink.platform.PlatformAppUpdater
 import com.oscar.endulink.platform.getPlatformName
+import com.oscar.endulink.ride.RideSettings
+import com.oscar.endulink.ride.RouteProgressFormat
 import com.oscar.endulink.trail.APP_ACCENT_PRESETS
 import com.oscar.endulink.trail.AppDisplaySettings
 import com.oscar.endulink.trail.DEFAULT_APP_ACCENT_ARGB
@@ -38,14 +40,24 @@ import com.oscar.endulink.trail.parseHexRgb
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private enum class SettingsTab(val label: String) {
+    DISPLAY("Pantalla"),
+    ROUTE("Ruta"),
+    HUD("Botones"),
+    SYSTEM("Sistema")
+}
+
 @Composable
 fun AppSettingsScreen(
     settings: AppDisplaySettings,
+    rideSettings: RideSettings = RideSettings(),
     showGpxOffTrackWarning: Boolean,
     downloadedPackagesCount: Int,
     pendingBugReportsCount: Int = 0,
     hasPendingCrashLog: Boolean = false,
+    hasUpdateAvailable: Boolean = false,
     onUpdateSettings: ((AppDisplaySettings) -> AppDisplaySettings) -> Unit,
+    onUpdateRideSettings: ((RideSettings) -> RideSettings) -> Unit = {},
     onSetGpxOffTrackWarning: (Boolean) -> Unit,
     onResetSettings: () -> Unit,
     onOpenOfflineMaps: () -> Unit,
@@ -54,8 +66,13 @@ fun AppSettingsScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var selectedTab by remember { mutableStateOf(SettingsTab.DISPLAY) }
     val scrollState = rememberScrollState()
     val isAndroid = remember { getPlatformName().startsWith("Android", ignoreCase = true) }
+
+    LaunchedEffect(selectedTab) {
+        scrollState.scrollTo(0)
+    }
 
     Surface(
         color = EnduPalette.Background,
@@ -68,7 +85,7 @@ fun AppSettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -102,10 +119,72 @@ fun AppSettingsScreen(
                 )
             }
 
+            // ==========================================
+            // PESTAÑAS DE NAVEGACIÓN DE AJUSTES
+            // ==========================================
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(EnduPalette.Surface)
+                        .border(1.dp, EnduPalette.Outline.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    SettingsTab.entries.forEach { tab ->
+                        val isSelected = selectedTab == tab
+                        val showSystemDot = tab == SettingsTab.SYSTEM && (hasUpdateAvailable || hasPendingCrashLog)
+                        val dotColor = if (hasPendingCrashLog) EnduPalette.Danger else EnduPalette.Success
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (isSelected) EnduPalette.Accent else Color.Transparent)
+                                .clickable { selectedTab = tab }
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    color = if (isSelected) EnduPalette.OnAccent else EnduPalette.TextSecondary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (showSystemDot) {
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.5f))
 
             // ==========================================
-            // CONTENIDO DESPLAZABLE CENTRADO
+            // CONTENIDO DESPLAZABLE POR PESTAÑA
             // ==========================================
             Box(
                 modifier = Modifier
@@ -120,385 +199,131 @@ fun AppSettingsScreen(
                         .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // ------------------------------------------
-                    // VISTA PREVIA EN VIVO DEL TAMAÑO DE FUENTE
-                    // ------------------------------------------
-                    LiveTypographyPreviewCard(settings = settings)
+                    when (selectedTab) {
+                        SettingsTab.DISPLAY -> {
+                            LiveTypographyPreviewCard(
+                                settings = settings,
+                                rideSettings = rideSettings
+                            )
 
-                    // ------------------------------------------
-                    // TARJETA 0: APARIENCIA Y COLOR DE LA APP
-                    // ------------------------------------------
-                    AppColorAppearanceCard(
-                        accentColorArgb = settings.accentColorArgb,
-                        onSelectAccentArgb = { newArgb ->
-                            onUpdateSettings { it.copy(accentColorArgb = newArgb) }
+                            AppColorAppearanceCard(
+                                accentColorArgb = settings.accentColorArgb,
+                                onSelectAccentArgb = { newArgb ->
+                                    onUpdateSettings { it.copy(accentColorArgb = newArgb) }
+                                }
+                            )
+
+                            DisplayAndLegibilitySection(
+                                settings = settings,
+                                onUpdateSettings = onUpdateSettings
+                            )
                         }
-                    )
 
-                    // ------------------------------------------
-                    // TARJETA 1: PANTALLA Y LEGIBILIDAD
-                    // ------------------------------------------
-                    SettingsSectionCard(title = "PANTALLA Y LEGIBILIDAD") {
-                        // 1. Slider continuo + presets para fuente en móvil
-                        val hudPct = (settings.hudFontScale * 100f).roundToInt()
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        SettingsTab.ROUTE -> {
+                            RouteProgressAndSlopesSection(
+                                rideSettings = rideSettings,
+                                onUpdateRideSettings = onUpdateRideSettings
+                            )
+
+                            DaylightAndNightSection(
+                                rideSettings = rideSettings,
+                                onUpdateRideSettings = onUpdateRideSettings
+                            )
+
+                            GpxMapAndTrackSection(
+                                settings = settings,
+                                showGpxOffTrackWarning = showGpxOffTrackWarning,
+                                onUpdateSettings = onUpdateSettings,
+                                onSetGpxOffTrackWarning = onSetGpxOffTrackWarning
+                            )
+                        }
+
+                        SettingsTab.HUD -> {
+                            HudLayoutSettingsCard(
+                                layout = settings.hudLayout.normalized(),
+                                onUpdateLayout = { updatedLayout ->
+                                    onUpdateSettings { it.copy(hudLayout = updatedLayout.normalized()) }
+                                }
+                            )
+                        }
+
+                        SettingsTab.SYSTEM -> {
+                            SettingsSectionCard(title = "MAPAS OFFLINE") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(EnduPalette.SurfaceHigh)
+                                        .clickable { onOpenOfflineMaps() }
+                                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        DownloadTrayIcon(color = EnduPalette.Accent, size = 18.dp)
+                                        Column {
+                                            Text(
+                                                text = "Gestionar mapas descargados",
+                                                color = EnduPalette.TextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = if (downloadedPackagesCount == 0) {
+                                                    "Ningún paquete offline descargado aún"
+                                                } else {
+                                                    "$downloadedPackagesCount paquete${if (downloadedPackagesCount > 1) "s" else ""} disponible${if (downloadedPackagesCount > 1) "s" else ""} sin cobertura"
+                                                },
+                                                color = EnduPalette.TextMuted,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "Abrir →",
+                                        color = EnduPalette.Accent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            SupportBugReportSectionCard(
+                                pendingReportsCount = pendingBugReportsCount,
+                                hasPendingCrashLog = hasPendingCrashLog,
+                                onOpenBugReport = onOpenBugReport
+                            )
+
+                            AppUpdateSectionCard(
+                                onUpdateAvailabilityChanged = onUpdateAvailabilityChanged,
+                                onInstallStarted = onClose
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    text = "Tamaño de fuente en pantalla",
-                                    color = EnduPalette.TextPrimary,
-                                    fontSize = 13.5.sp,
+                                    text = if (isAndroid) "EnduLink para Android" else "EnduLink para iOS",
+                                    color = EnduPalette.TextMuted,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Amplía km, velocidad, altitud, avisos y waypoints en el móvil",
-                                    color = EnduPalette.TextMuted,
-                                    fontSize = 11.sp
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(EnduPalette.Accent.copy(alpha = 0.2f))
-                                    .border(1.dp, EnduPalette.Accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "$hudPct%",
-                                    color = EnduPalette.Accent,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = "© 2026 Oscar Laita (laita-dev) · Todos los derechos reservados",
+                                    color = EnduPalette.TextMuted.copy(alpha = 0.75f),
+                                    fontSize = 10.sp,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
-
-                        Slider(
-                            value = settings.hudFontScale,
-                            onValueChange = { raw ->
-                                val stepped = (raw * 20f).roundToInt() / 20f
-                                onUpdateSettings { it.copy(hudFontScale = stepped) }
-                            },
-                            valueRange = 0.9f..1.8f,
-                            steps = 17,
-                            colors = SliderDefaults.colors(
-                                thumbColor = EnduPalette.Accent,
-                                activeTrackColor = EnduPalette.Accent,
-                                inactiveTrackColor = EnduPalette.SurfaceHigh
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        val mobilePresets = listOf(
-                            "Normal" to 1.0f,
-                            "Grande" to 1.25f,
-                            "Muy grd." to 1.5f,
-                            "XL" to 1.75f
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            mobilePresets.forEach { (label, scale) ->
-                                val selected = abs(settings.hudFontScale - scale) < 0.03f
-                                SettingsChoiceChip(
-                                    label = label,
-                                    selected = selected,
-                                    onClick = { onUpdateSettings { it.copy(hudFontScale = scale) } },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
-
-                        // 2. Escala de HUD y waypoints en pantalla TFT de la moto
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Tamaño de datos en pantalla TFT (Moto)",
-                                color = EnduPalette.TextPrimary,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Amplía km restantes, ETA, altitud, hora y waypoints enviados al cuadro TFT",
-                                color = EnduPalette.TextMuted,
-                                fontSize = 11.sp
-                            )
-                            val tftPresets = listOf(
-                                "Normal 1.0x" to 1.0f,
-                                "Grande 1.2x" to 1.2f,
-                                "Extra 1.4x" to 1.4f
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                tftPresets.forEach { (label, scale) ->
-                                    val selected = abs(settings.tftHudFontScale - scale) < 0.05f
-                                    SettingsChoiceChip(
-                                        label = label,
-                                        selected = selected,
-                                        onClick = { onUpdateSettings { it.copy(tftHudFontScale = scale) } },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
-
-                        // 3. Mostrar etiquetas de waypoints en mapa
-                        SettingsSwitchRow(
-                            title = "Mostrar nombres de waypoints",
-                            subtitle = "Desactívalo si un track tiene muchos puntos y prefieres ver solo las chinchetas",
-                            checked = settings.showWaypointLabelsOnMap,
-                            onCheckedChange = { checked ->
-                                onUpdateSettings { it.copy(showWaypointLabelsOnMap = checked) }
-                            }
-                        )
-
-                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
-
-                        // 4. Telemetría siempre visible
-                        SettingsSwitchRow(
-                            title = "Telemetría siempre visible",
-                            subtitle = "Muestra velocidad y altitud arriba aunque no tengas una ruta iniciada",
-                            checked = settings.alwaysShowTelemetryBar,
-                            onCheckedChange = { checked ->
-                                onUpdateSettings { it.copy(alwaysShowTelemetryBar = checked) }
-                            }
-                        )
-
-                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
-
-                        // 5. Mantener pantalla encendida
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Mantener pantalla encendida",
-                                color = EnduPalette.TextPrimary,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Evita que el móvil se apague si lo llevas en soporte de manillar",
-                                color = EnduPalette.TextMuted,
-                                fontSize = 11.sp
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                SettingsChoiceChip(
-                                    label = "No",
-                                    selected = settings.keepScreenOnMode == KeepScreenOnMode.OFF,
-                                    onClick = { onUpdateSettings { it.copy(keepScreenOnMode = KeepScreenOnMode.OFF) } },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                SettingsChoiceChip(
-                                    label = "En ruta / REC",
-                                    selected = settings.keepScreenOnMode == KeepScreenOnMode.WHILE_ACTIVE,
-                                    onClick = { onUpdateSettings { it.copy(keepScreenOnMode = KeepScreenOnMode.WHILE_ACTIVE) } },
-                                    modifier = Modifier.weight(1.3f)
-                                )
-                                SettingsChoiceChip(
-                                    label = "Siempre",
-                                    selected = settings.keepScreenOnMode == KeepScreenOnMode.ALWAYS,
-                                    onClick = { onUpdateSettings { it.copy(keepScreenOnMode = KeepScreenOnMode.ALWAYS) } },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-
-                    // ------------------------------------------
-                    // TARJETA 2: MAPA Y NAVEGACIÓN GPX
-                    // ------------------------------------------
-                    SettingsSectionCard(title = "MAPA Y NAVEGACIÓN GPX") {
-                        // Grosor de la traza GPX
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Grosor de la línea del track GPX",
-                                color = EnduPalette.TextPrimary,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Aumenta el grosor para ver mejor el track bajo sol directo",
-                                color = EnduPalette.TextMuted,
-                                fontSize = 11.sp
-                            )
-                            val strokePresets = listOf(
-                                "Fino" to 0.8f,
-                                "Normal" to 1.0f,
-                                "Grueso" to 1.4f
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                strokePresets.forEach { (label, scale) ->
-                                    val selected = abs(settings.trackStrokeScale - scale) < 0.08f
-                                    SettingsChoiceChip(
-                                        label = label,
-                                        selected = selected,
-                                        onClick = { onUpdateSettings { it.copy(trackStrokeScale = scale) } },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
-
-                        // Flechas de dirección
-                        SettingsSwitchRow(
-                            title = "Flechas de sentido en el track",
-                            subtitle = "Dibuja chevrones blancos indicando la dirección de avance",
-                            checked = settings.showTrackDirectionArrows,
-                            onCheckedChange = { checked ->
-                                onUpdateSettings { it.copy(showTrackDirectionArrows = checked) }
-                            }
-                        )
-
-                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
-
-                        // Aviso de salida de GPX
-                        SettingsSwitchRow(
-                            title = "Aviso de salida de track GPX",
-                            subtitle = "Muestra alerta y línea directa al track tanto en móvil como en TFT",
-                            checked = showGpxOffTrackWarning,
-                            onCheckedChange = onSetGpxOffTrackWarning
-                        )
-
-                        // Tolerancia fuera de track
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Tolerancia fuera de track",
-                                color = if (showGpxOffTrackWarning) EnduPalette.TextPrimary else EnduPalette.TextMuted,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Distancia a la que salta el aviso (subirla evita avisos en zonas con poco GPS)",
-                                color = EnduPalette.TextMuted,
-                                fontSize = 11.sp
-                            )
-                            val thresholds = listOf(35, 50, 80, 100)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                thresholds.forEach { meters ->
-                                    val selected = settings.gpxOffTrackThresholdMeters == meters
-                                    SettingsChoiceChip(
-                                        label = "$meters m",
-                                        selected = selected,
-                                        onClick = { onUpdateSettings { it.copy(gpxOffTrackThresholdMeters = meters) } },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // ------------------------------------------
-                    // TARJETA 3: BOTONES EN PANTALLA (HUD)
-                    // ------------------------------------------
-                    HudLayoutSettingsCard(
-                        layout = settings.hudLayout.normalized(),
-                        onUpdateLayout = { updatedLayout ->
-                            onUpdateSettings { it.copy(hudLayout = updatedLayout.normalized()) }
-                        }
-                    )
-
-                    // ------------------------------------------
-                    // TARJETA 4: MAPAS OFFLINE Y ALMACENAMIENTO
-                    // ------------------------------------------
-                    SettingsSectionCard(title = "MAPAS OFFLINE") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(EnduPalette.SurfaceHigh)
-                                .clickable { onOpenOfflineMaps() }
-                                .padding(horizontal = 12.dp, vertical = 11.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                DownloadTrayIcon(color = EnduPalette.Accent, size = 18.dp)
-                                Column {
-                                    Text(
-                                        text = "Gestionar mapas descargados",
-                                        color = EnduPalette.TextPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = if (downloadedPackagesCount == 0) {
-                                            "Ningún paquete offline descargado aún"
-                                        } else {
-                                            "$downloadedPackagesCount paquete${if (downloadedPackagesCount > 1) "s" else ""} disponible${if (downloadedPackagesCount > 1) "s" else ""} sin cobertura"
-                                        },
-                                        color = EnduPalette.TextMuted,
-                                        fontSize = 11.sp
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "Abrir →",
-                                color = EnduPalette.Accent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    // ------------------------------------------
-                    // TARJETA 5: SOPORTE Y REPORTES (IA)
-                    // ------------------------------------------
-                    SupportBugReportSectionCard(
-                        pendingReportsCount = pendingBugReportsCount,
-                        hasPendingCrashLog = hasPendingCrashLog,
-                        onOpenBugReport = onOpenBugReport
-                    )
-
-                    // ------------------------------------------
-                    // TARJETA 6 (ABAJO): ACTUALIZACIONES Y VERSIÓN
-                    // ------------------------------------------
-                    AppUpdateSectionCard(
-                        onUpdateAvailabilityChanged = onUpdateAvailabilityChanged,
-                        onInstallStarted = onClose
-                    )
-
-                    // Pie de pantalla
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = if (isAndroid) "EnduLink para Android" else "EnduLink para iOS",
-                            color = EnduPalette.TextMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "© 2026 Oscar Laita (laita-dev) · Todos los derechos reservados",
-                            color = EnduPalette.TextMuted.copy(alpha = 0.75f),
-                            fontSize = 10.sp,
-                            textAlign = TextAlign.Center
-                        )
                     }
                 }
             }
@@ -507,7 +332,442 @@ fun AppSettingsScreen(
 }
 
 @Composable
-private fun LiveTypographyPreviewCard(settings: AppDisplaySettings) {
+private fun DisplayAndLegibilitySection(
+    settings: AppDisplaySettings,
+    onUpdateSettings: ((AppDisplaySettings) -> AppDisplaySettings) -> Unit
+) {
+    SettingsSectionCard(title = "PANTALLA Y LEGIBILIDAD") {
+        val hudPct = (settings.hudFontScale * 100f).roundToInt()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Tamaño de fuente en pantalla",
+                    color = EnduPalette.TextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Amplía km, velocidad, altitud, avisos y waypoints en el móvil",
+                    color = EnduPalette.TextMuted,
+                    fontSize = 11.sp
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(EnduPalette.Accent.copy(alpha = 0.2f))
+                    .border(1.dp, EnduPalette.Accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "$hudPct%",
+                    color = EnduPalette.Accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Slider(
+            value = settings.hudFontScale,
+            onValueChange = { raw ->
+                val stepped = (raw * 20f).roundToInt() / 20f
+                onUpdateSettings { it.copy(hudFontScale = stepped) }
+            },
+            valueRange = 0.9f..1.8f,
+            steps = 17,
+            colors = SliderDefaults.colors(
+                thumbColor = EnduPalette.Accent,
+                activeTrackColor = EnduPalette.Accent,
+                inactiveTrackColor = EnduPalette.SurfaceHigh
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        val mobilePresets = listOf(
+            "Normal" to 1.0f,
+            "Grande" to 1.25f,
+            "Muy grd." to 1.5f,
+            "XL" to 1.75f
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            mobilePresets.forEach { (label, scale) ->
+                val selected = abs(settings.hudFontScale - scale) < 0.03f
+                SettingsChoiceChip(
+                    label = label,
+                    selected = selected,
+                    onClick = { onUpdateSettings { it.copy(hudFontScale = scale) } },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Tamaño de datos en pantalla TFT (Moto)",
+                color = EnduPalette.TextPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Amplía progreso GPX, avisos de pendiente, velocidad, altitud y hora en el TFT",
+                color = EnduPalette.TextMuted,
+                fontSize = 11.sp
+            )
+            val tftPresets = listOf(
+                "Normal 1.0x" to 1.0f,
+                "Grande 1.2x" to 1.2f,
+                "Extra 1.4x" to 1.4f
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                tftPresets.forEach { (label, scale) ->
+                    val selected = abs(settings.tftHudFontScale - scale) < 0.05f
+                    SettingsChoiceChip(
+                        label = label,
+                        selected = selected,
+                        onClick = { onUpdateSettings { it.copy(tftHudFontScale = scale) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        SettingsSwitchRow(
+            title = "Telemetría siempre visible",
+            subtitle = "Muestra velocidad y altitud arriba aunque no tengas una ruta iniciada",
+            checked = settings.alwaysShowTelemetryBar,
+            onCheckedChange = { checked ->
+                onUpdateSettings { it.copy(alwaysShowTelemetryBar = checked) }
+            }
+        )
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Mantener pantalla encendida",
+                color = EnduPalette.TextPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Evita que el móvil se apague si lo llevas en soporte de manillar",
+                color = EnduPalette.TextMuted,
+                fontSize = 11.sp
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SettingsChoiceChip(
+                    label = "No",
+                    selected = settings.keepScreenOnMode == KeepScreenOnMode.OFF,
+                    onClick = { onUpdateSettings { it.copy(keepScreenOnMode = KeepScreenOnMode.OFF) } },
+                    modifier = Modifier.weight(1f)
+                )
+                SettingsChoiceChip(
+                    label = "En ruta / REC",
+                    selected = settings.keepScreenOnMode == KeepScreenOnMode.WHILE_ACTIVE,
+                    onClick = { onUpdateSettings { it.copy(keepScreenOnMode = KeepScreenOnMode.WHILE_ACTIVE) } },
+                    modifier = Modifier.weight(1.3f)
+                )
+                SettingsChoiceChip(
+                    label = "Siempre",
+                    selected = settings.keepScreenOnMode == KeepScreenOnMode.ALWAYS,
+                    onClick = { onUpdateSettings { it.copy(keepScreenOnMode = KeepScreenOnMode.ALWAYS) } },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteProgressAndSlopesSection(
+    rideSettings: RideSettings,
+    onUpdateRideSettings: ((RideSettings) -> RideSettings) -> Unit
+) {
+    SettingsSectionCard(title = "PROGRESO DE RUTA Y PENDIENTES") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Formato de progreso del track GPX",
+                color = EnduPalette.TextPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Elige entre la vista clásica compacta o la barra completa en el móvil y en el TFT",
+                color = EnduPalette.TextMuted,
+                fontSize = 11.sp
+            )
+
+            RouteProgressFormat.entries.forEach { fmt ->
+                val isSelected = rideSettings.progressFormat == fmt
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isSelected) EnduPalette.Accent.copy(alpha = 0.16f) else EnduPalette.SurfaceHigh
+                        )
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) EnduPalette.Accent else EnduPalette.Outline,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onUpdateRideSettings { it.copy(progressFormat = fmt) } }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = fmt.label,
+                            color = if (isSelected) EnduPalette.Accent else EnduPalette.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (isSelected) {
+                            Text(
+                                text = "Activo ✓",
+                                color = EnduPalette.Accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        text = fmt.subtitle,
+                        color = EnduPalette.TextMuted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        SettingsSwitchRow(
+            title = "Aviso de pendientes próximas",
+            subtitle = "Alerta anticipada en móvil y TFT cuando viene una subida o bajada fuerte en el GPX",
+            checked = rideSettings.showSlopeWarnings,
+            onCheckedChange = { checked ->
+                onUpdateRideSettings { it.copy(showSlopeWarnings = checked) }
+            }
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Pendiente mínima para avisar",
+                color = if (rideSettings.showSlopeWarnings) EnduPalette.TextPrimary else EnduPalette.TextMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Porcentaje de desnivel a partir del cual se muestra el aviso (ej. +15% en 180 m)",
+                color = EnduPalette.TextMuted,
+                fontSize = 11.sp
+            )
+            val slopePresets = listOf(10, 12, 15, 18)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                slopePresets.forEach { pct ->
+                    SettingsChoiceChip(
+                        label = "$pct%",
+                        selected = rideSettings.slopeWarningThresholdPct == pct,
+                        onClick = { onUpdateRideSettings { it.copy(slopeWarningThresholdPct = pct) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DaylightAndNightSection(
+    rideSettings: RideSettings,
+    onUpdateRideSettings: ((RideSettings) -> RideSettings) -> Unit
+) {
+    SettingsSectionCard(title = "LUZ SOLAR Y MODO NOCHE") {
+        SettingsSwitchRow(
+            title = "Modo noche gradual (móvil y TFT)",
+            subtitle = "Atenúa suavemente el brillo blanco del mapa al acercarse el anochecer sin perder nitidez",
+            checked = rideSettings.gradualNightModeEnabled,
+            onCheckedChange = { checked ->
+                onUpdateRideSettings { it.copy(gradualNightModeEnabled = checked) }
+            }
+        )
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        SettingsSwitchRow(
+            title = "Aviso de luz restante antes del ocaso",
+            subtitle = "Calcula la puesta de sol sin necesidad de internet y avisa en móvil y TFT",
+            checked = rideSettings.showSunsetWarning,
+            onCheckedChange = { checked ->
+                onUpdateRideSettings { it.copy(showSunsetWarning = checked) }
+            }
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Avisar antes de anochecer",
+                color = if (rideSettings.showSunsetWarning) EnduPalette.TextPrimary else EnduPalette.TextMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            val sunsetOptions = listOf(
+                "30 min" to 30,
+                "45 min" to 45,
+                "1 h" to 60,
+                "1 h 30" to 90
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                sunsetOptions.forEach { (label, mins) ->
+                    SettingsChoiceChip(
+                        label = label,
+                        selected = rideSettings.sunsetWarningMinutes == mins,
+                        onClick = { onUpdateRideSettings { it.copy(sunsetWarningMinutes = mins) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GpxMapAndTrackSection(
+    settings: AppDisplaySettings,
+    showGpxOffTrackWarning: Boolean,
+    onUpdateSettings: ((AppDisplaySettings) -> AppDisplaySettings) -> Unit,
+    onSetGpxOffTrackWarning: (Boolean) -> Unit
+) {
+    SettingsSectionCard(title = "TRAZA GPX Y WAYPOINTS") {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Grosor de la línea del track GPX",
+                color = EnduPalette.TextPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Aumenta el grosor para ver mejor el track bajo sol directo",
+                color = EnduPalette.TextMuted,
+                fontSize = 11.sp
+            )
+            val strokePresets = listOf(
+                "Fino" to 0.8f,
+                "Normal" to 1.0f,
+                "Grueso" to 1.4f
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                strokePresets.forEach { (label, scale) ->
+                    val selected = abs(settings.trackStrokeScale - scale) < 0.08f
+                    SettingsChoiceChip(
+                        label = label,
+                        selected = selected,
+                        onClick = { onUpdateSettings { it.copy(trackStrokeScale = scale) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        SettingsSwitchRow(
+            title = "Flechas de sentido en el track",
+            subtitle = "Dibuja chevrones blancos indicando la dirección de avance",
+            checked = settings.showTrackDirectionArrows,
+            onCheckedChange = { checked ->
+                onUpdateSettings { it.copy(showTrackDirectionArrows = checked) }
+            }
+        )
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        SettingsSwitchRow(
+            title = "Mostrar nombres de waypoints",
+            subtitle = "Desactívalo si un track tiene muchos puntos y prefieres ver solo las chinchetas",
+            checked = settings.showWaypointLabelsOnMap,
+            onCheckedChange = { checked ->
+                onUpdateSettings { it.copy(showWaypointLabelsOnMap = checked) }
+            }
+        )
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        SettingsSwitchRow(
+            title = "Aviso de salida de track GPX",
+            subtitle = "Muestra alerta y línea directa al track tanto en móvil como en TFT",
+            checked = showGpxOffTrackWarning,
+            onCheckedChange = onSetGpxOffTrackWarning
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Tolerancia fuera de track",
+                color = if (showGpxOffTrackWarning) EnduPalette.TextPrimary else EnduPalette.TextMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Distancia a la que salta el aviso (subirla evita avisos en zonas con poco GPS)",
+                color = EnduPalette.TextMuted,
+                fontSize = 11.sp
+            )
+            val thresholds = listOf(35, 50, 80, 100)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                thresholds.forEach { meters ->
+                    val selected = settings.gpxOffTrackThresholdMeters == meters
+                    SettingsChoiceChip(
+                        label = "$meters m",
+                        selected = selected,
+                        onClick = { onUpdateSettings { it.copy(gpxOffTrackThresholdMeters = meters) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTypographyPreviewCard(
+    settings: AppDisplaySettings,
+    rideSettings: RideSettings
+) {
     val s = settings.hudFontScale
     val labelSp = (9f * s.coerceAtMost(1.45f)).sp
     val valueSp = (16f * s).sp
@@ -546,23 +806,38 @@ private fun LiveTypographyPreviewCard(settings: AppDisplaySettings) {
                 )
             }
 
-            // Mini barra de telemetría real escalada
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(EnduPalette.Background)
                     .border(1.dp, EnduPalette.Outline, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                PreviewTelemetryCol("VEL", "64", "km/h", EnduPalette.TextPrimary, labelSp, valueSp, unitSp)
-                PreviewTelemetryCol("RESTAN", "18.4", "km", EnduPalette.Success, labelSp, valueSp, unitSp)
-                PreviewTelemetryCol("ALT", "1240", "m", EnduPalette.Accent, labelSp, valueSp, unitSp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PreviewTelemetryCol("VEL", "64", "km/h", EnduPalette.TextPrimary, labelSp, valueSp, unitSp)
+                    PreviewTelemetryCol("RESTAN", "18.4", "km", EnduPalette.Success, labelSp, valueSp, unitSp)
+                    PreviewTelemetryCol("ALT", "1240", "m", EnduPalette.Accent, labelSp, valueSp, unitSp)
+                }
+
+                if (rideSettings.progressFormat == RouteProgressFormat.PROGRESS_BAR) {
+                    RouteProgressInlineSection(
+                        progress = com.oscar.endulink.ride.RouteProgressInfo(
+                            traveledKm = 27.6,
+                            remainingKm = 18.4,
+                            totalKm = 46.0,
+                            percent = 60,
+                            fraction = 0.6f
+                        ),
+                        fontScale = s.coerceAtMost(1.45f)
+                    )
+                }
             }
 
-            // Mini muestra de waypoint y línea de track
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -612,7 +887,6 @@ private fun LiveTypographyPreviewCard(settings: AppDisplaySettings) {
                     }
                 }
 
-                // Muestra visual del grosor de línea GPX
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
@@ -850,7 +1124,6 @@ private fun AppColorAppearanceCard(
             }
         }
 
-        // Grid 2x3 de presets optimizados sobre fondo oscuro
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             APP_ACCENT_PRESETS.chunked(2).forEach { pair ->
                 Row(
@@ -924,7 +1197,6 @@ private fun AppColorAppearanceCard(
 
         HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
 
-        // Selector de color personalizado (HSV + entrada HEX)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -975,7 +1247,6 @@ private fun AppColorAppearanceCard(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Barra de espectro de tono + slider Hue
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1008,7 +1279,6 @@ private fun AppColorAppearanceCard(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Slider Saturación
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1034,7 +1304,6 @@ private fun AppColorAppearanceCard(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Slider Brillo (mínimo 35% para garantizar legibilidad en dark cockpit)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1060,7 +1329,6 @@ private fun AppColorAppearanceCard(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Entrada directa HEX con vista previa de contraste
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1101,7 +1369,6 @@ private fun AppColorAppearanceCard(
                         modifier = Modifier.weight(1f)
                     )
 
-                    // Botón muestra de contraste sobre el color activo
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -1245,7 +1512,7 @@ private fun HudLayoutMiniPreview(layout: HudButtonsLayout) {
         if (layout.groupSlot == slot) list.add("Grupo")
         if (layout.bikeSlot == slot) list.add("Moto")
         if (layout.bugReportSlot == slot) list.add("Bug")
-        if (slot != HudButtonSlot.BOTTOM && layout.gpsSide == slot) list.add("GPS")
+        if (slot != HudButtonSlot.BOTTOM && layout.gpsSide == slot) list.add("Centrar")
         return list
     }
 
@@ -1343,7 +1610,7 @@ private fun HudSlotConfigRow(
                 ) {
                     Text(
                         text = slot.shortLabel,
-                        color = if (selected) Color.White else EnduPalette.TextMuted,
+                        color = if (selected) EnduPalette.OnAccent else EnduPalette.TextMuted,
                         fontSize = 10.5.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1
