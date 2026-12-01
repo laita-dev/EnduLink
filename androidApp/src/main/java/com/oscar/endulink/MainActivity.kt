@@ -13,10 +13,17 @@ import com.oscar.endulink.bike.AndroidBikeKeysStorage
 import com.oscar.endulink.platform.AndroidAppContext
 import com.oscar.endulink.platform.AndroidScreenWakeHost
 import com.oscar.endulink.platform.BugReportManager
+import com.oscar.endulink.platform.PlatformAppUpdater
 import com.oscar.endulink.trail.importGPXFromUri
 import com.oscar.endulink.ui.App
 
 class MainActivity : ComponentActivity() {
+
+    private val inAppUpdateLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { _ ->
+        // Google Play gestiona la instalación y reinicio del proceso.
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -31,9 +38,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         com.oscar.endulink.ui.EnduController.shared.restartLocation()
+        PlatformAppUpdater.resumePendingPlayStoreUpdateIfNeeded()
     }
 
     override fun onDestroy() {
+        AndroidAppContext.detachActivity(this)
         AndroidScreenWakeHost.detach(this)
         if (isFinishing && !isChangingConfigurations) {
             com.oscar.endulink.ui.EnduController.shared.stop()
@@ -50,7 +59,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AndroidBikeKeysStorage.appContext = applicationContext
-        AndroidAppContext.appContext = applicationContext
+        AndroidAppContext.attachActivity(this, inAppUpdateLauncher)
         installUncaughtCrashRecorder()
         AndroidScreenWakeHost.attach(this)
 
