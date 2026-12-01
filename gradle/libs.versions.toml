@@ -8,6 +8,7 @@ androidx-camera = "1.3.4"
 androidx-core = "1.13.1"
 zxing-core = "3.5.3"
 play-services-location = "21.3.0"
+play-app-update = "2.1.0"
 compose-multiplatform = "1.7.0"
 kotlin = "2.0.21"
 kotlinx-coroutines = "1.9.0"
@@ -24,6 +25,7 @@ androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing-core" }
 play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "play-services-location" }
+play-app-update = { module = "com.google.android.play:app-update", version.ref = "play-app-update" }
 
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }

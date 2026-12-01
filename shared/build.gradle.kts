@@ -60,6 +60,7 @@ kotlin {
             implementation(libs.androidx.camera.view)
             implementation(libs.zxing.core)
             implementation(libs.play.services.location)
+            implementation(libs.play.app.update)
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.ktor.client.okhttp)
         }

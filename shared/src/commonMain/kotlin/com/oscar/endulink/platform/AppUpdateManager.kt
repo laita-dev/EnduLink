@@ -4,6 +4,7 @@ import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import kotlinx.datetime.Clock
 import kotlinx.serialization.json.*
 
 data class AppReleaseInfo(
@@ -221,6 +222,95 @@ object AppUpdateManager {
                     isNewer = isNewer
                 )
             )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    internal fun formatVersionCode(versionCode: Int): String? {
+        if (versionCode <= 0) return null
+        val major = versionCode / 10000
+        val minor = (versionCode % 10000) / 100
+        val patch = versionCode % 100
+        return "$major.$minor.$patch"
+    }
+
+    internal fun parseAppStoreLookupResponse(
+        bodyText: String,
+        currentVersion: String
+    ): StoreUpdateCheckResult? {
+        val root = Json.parseToJsonElement(bodyText).jsonObject
+        val resultCount = root["resultCount"]?.jsonPrimitive?.intOrNull ?: 0
+        val results = root["results"]?.jsonArray
+        if (resultCount <= 0 || results.isNullOrEmpty()) return null
+
+        val app = results.first().jsonObject
+        val storeVersion = app["version"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (storeVersion.isBlank()) return null
+
+        val trackId = app["trackId"]?.jsonPrimitive?.longOrNull
+        val rawTrackUrl = app["trackViewUrl"]?.jsonPrimitive?.contentOrNull?.trim()
+        val storeUrl = when {
+            trackId != null -> "https://apps.apple.com/app/id$trackId"
+            !rawTrackUrl.isNullOrBlank() -> rawTrackUrl
+            else -> null
+        }
+        val releaseNotes = app["releaseNotes"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+        val isNewer = isVersionNewer(storeVersion, currentVersion)
+
+        return StoreUpdateCheckResult(
+            isUpdateAvailable = isNewer,
+            availableVersionName = storeVersion,
+            releaseNotes = releaseNotes,
+            storeUrl = storeUrl,
+            canStartInAppUpdate = false,
+            isPublishedInStore = true
+        )
+    }
+
+    suspend fun checkAppStoreUpdate(
+        bundleId: String,
+        currentVersion: String,
+        preferredCountries: List<String> = listOf("es", "")
+    ): Result<StoreUpdateCheckResult> {
+        return try {
+            val cacheBuster = Clock.System.now().toEpochMilliseconds()
+            var lastHttpError: Int? = null
+
+            for (country in preferredCountries) {
+                val countryParam = if (country.isNotBlank()) "&country=$country" else ""
+                val url = "https://itunes.apple.com/lookup?bundleId=$bundleId$countryParam&_t=$cacheBuster"
+                val response = httpClient.get(url) {
+                    headers {
+                        append(HttpHeaders.UserAgent, "EnduLink-App/$currentVersion")
+                        append(HttpHeaders.CacheControl, "no-cache")
+                    }
+                }
+                if (response.status != HttpStatusCode.OK) {
+                    lastHttpError = response.status.value
+                    continue
+                }
+                val parsed = parseAppStoreLookupResponse(response.bodyAsText(), currentVersion)
+                if (parsed != null) {
+                    return Result.success(parsed)
+                }
+            }
+
+            if (lastHttpError != null) {
+                Result.failure(Exception("App Store respondió con código $lastHttpError"))
+            } else {
+                Result.success(
+                    StoreUpdateCheckResult(
+                        isUpdateAvailable = false,
+                        availableVersionName = null,
+                        releaseNotes = null,
+                        storeUrl = null,
+                        canStartInAppUpdate = false,
+                        isPublishedInStore = false,
+                        statusDetail = "Las actualizaciones de esta edición se gestionan a través de App Store / TestFlight."
+                    )
+                )
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }

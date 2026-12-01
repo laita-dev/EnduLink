@@ -49,6 +49,7 @@ android {
         val isPlayStoreBuild = (project.findProperty("isPlayStore") as? String)?.toBooleanStrictOrNull() ?: false
         val isTestBuild = (project.findProperty("isTestBuild") as? String)?.toBooleanStrictOrNull()
             ?: resolvedVersionName.contains("-")
+        val isStoreDistribution = isPlayStoreBuild || !isTestBuild
         val baseVersion = resolvedVersionName.substringBefore("-")
         val versionParts = baseVersion.split(".").mapNotNull { it.toIntOrNull() }
         val derivedVersionCode = if (versionParts.size >= 3) {
@@ -61,12 +62,15 @@ android {
         versionCode = envVersionCode ?: derivedVersionCode
         versionName = resolvedVersionName
         resValue("string", "app_name", if (isTestBuild && !isPlayStoreBuild) "EnduLink-test" else "EnduLink")
-        resValue("bool", "endulink_store_distribution", if (isPlayStoreBuild) "true" else "false")
+        resValue("bool", "endulink_store_distribution", if (isStoreDistribution) "true" else "false")
         resourceConfigurations += listOf("es", "en")
     }
 
+    val resolvedVersionForManifest = (project.findProperty("appVersionName") as? String) ?: "0.5.0"
     val isPlayStoreVariant = (project.findProperty("isPlayStore") as? String)?.toBooleanStrictOrNull() ?: false
-    if (isPlayStoreVariant) {
+    val isTestVariant = (project.findProperty("isTestBuild") as? String)?.toBooleanStrictOrNull()
+        ?: resolvedVersionForManifest.contains("-")
+    if (isPlayStoreVariant || !isTestVariant) {
         sourceSets.getByName("release").manifest.srcFile("src/playstore/AndroidManifest.xml")
     }
 

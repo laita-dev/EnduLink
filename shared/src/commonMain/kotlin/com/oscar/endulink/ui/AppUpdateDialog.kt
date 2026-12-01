@@ -22,6 +22,7 @@ import androidx.compose.ui.window.Dialog
 import com.oscar.endulink.platform.AppReleaseInfo
 import com.oscar.endulink.platform.AppUpdateManager
 import com.oscar.endulink.platform.PlatformAppUpdater
+import com.oscar.endulink.platform.StoreUpdateCheckResult
 import com.oscar.endulink.platform.getPlatformName
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -154,7 +155,12 @@ private fun AppUpdateSectionContent(
     val isAndroid = remember { getPlatformName().startsWith("Android", ignoreCase = true) }
 
     if (isStoreManaged) {
-        StoreManagedVersionBlock(currentVersion = currentVersion, isAndroid = isAndroid)
+        StoreManagedVersionBlock(
+            currentVersion = currentVersion,
+            isAndroid = isAndroid,
+            onUpdateAvailabilityChanged = onUpdateAvailabilityChanged,
+            onUpdateStarted = onInstallStarted
+        )
         return
     }
 
@@ -553,9 +559,42 @@ private fun ReleaseNotesCard(
 @Composable
 private fun StoreManagedVersionBlock(
     currentVersion: String,
-    isAndroid: Boolean
+    isAndroid: Boolean,
+    onUpdateAvailabilityChanged: (Boolean) -> Unit = {},
+    onUpdateStarted: () -> Unit = {}
 ) {
+    val coroutineScope = rememberCoroutineScope()
     val storeName = if (isAndroid) "Google Play" else "App Store"
+
+    var state by remember { mutableStateOf(UpdateUiState.CHECKING) }
+    var storeInfo by remember { mutableStateOf<StoreUpdateCheckResult?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var launchingStore by remember { mutableStateOf(false) }
+
+    fun checkStoreUpdates() {
+        state = UpdateUiState.CHECKING
+        errorMessage = null
+        coroutineScope.launch {
+            val result = PlatformAppUpdater.checkStoreUpdate()
+            result.onSuccess { info ->
+                storeInfo = info
+                onUpdateAvailabilityChanged(info.isUpdateAvailable)
+                state = if (info.isUpdateAvailable) {
+                    UpdateUiState.UPDATE_AVAILABLE
+                } else {
+                    UpdateUiState.UP_TO_DATE
+                }
+            }.onFailure { err ->
+                errorMessage = err.message ?: "No se pudo consultar $storeName."
+                state = UpdateUiState.ERROR
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        checkStoreUpdates()
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -589,23 +628,287 @@ private fun StoreManagedVersionBlock(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(EnduPalette.Success.copy(alpha = 0.12f))
-                .border(1.dp, EnduPalette.Success.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            CheckCircleIcon(color = EnduPalette.Success, size = 18.dp)
-            Text(
-                text = "Las actualizaciones de esta versión se gestionan de forma segura a través de $storeName.",
-                color = EnduPalette.TextSecondary,
-                fontSize = 11.5.sp,
-                lineHeight = 15.5.sp
-            )
+        when (state) {
+            UpdateUiState.CHECKING -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(EnduPalette.SurfaceHigh)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = EnduPalette.Accent,
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.5.dp
+                    )
+                    Text(
+                        text = "Comprobando actualizaciones en $storeName...",
+                        color = EnduPalette.TextSecondary,
+                        fontSize = 12.5.sp
+                    )
+                }
+            }
+
+            UpdateUiState.UPDATE_AVAILABLE -> {
+                val info = storeInfo
+                val versionLabel = info?.availableVersionName?.takeIf { it.isNotBlank() }?.let { "v$it" }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(EnduPalette.Accent.copy(alpha = 0.18f))
+                        .border(1.dp, EnduPalette.Accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(EnduPalette.Accent.copy(alpha = 0.22f))
+                    ) {
+                        DownloadTrayIcon(color = EnduPalette.Accent, size = 16.dp)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (versionLabel != null) {
+                                "Nueva versión disponible: $versionLabel"
+                            } else {
+                                "Nueva versión disponible en $storeName"
+                            },
+                            color = EnduPalette.TextPrimary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isAndroid && info?.canStartInAppUpdate == true) {
+                                "Actualización oficial lista mediante Google Play."
+                            } else {
+                                "Disponible para actualizar desde $storeName."
+                            },
+                            color = EnduPalette.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                val notes = info?.releaseNotes
+                if (!notes.isNullOrBlank()) {
+                    ReleaseNotesCard(
+                        title = "Novedades${versionLabel?.let { " en $it" } ?: ""}:",
+                        notes = notes
+                    )
+                }
+
+                Button(
+                    enabled = !launchingStore,
+                    onClick = {
+                        launchingStore = true
+                        coroutineScope.launch {
+                            val ok = PlatformAppUpdater.startStoreUpdate(info?.storeUrl)
+                            launchingStore = false
+                            if (ok) {
+                                onUpdateStarted()
+                            } else {
+                                errorMessage = "No se pudo iniciar la actualización en $storeName."
+                                state = UpdateUiState.ERROR
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.Success),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DownloadTrayIcon(color = Color.White, size = 16.dp)
+                        Text(
+                            text = if (isAndroid && info?.canStartInAppUpdate == true) {
+                                "Actualizar desde Google Play"
+                            } else {
+                                "Actualizar en $storeName"
+                            },
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+
+                if (isAndroid && info?.canStartInAppUpdate == true && !info.storeUrl.isNullOrBlank()) {
+                    Button(
+                        onClick = { PlatformAppUpdater.openExternalUrl(info.storeUrl) },
+                        colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.SurfaceHigh),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(38.dp)
+                    ) {
+                        Text(
+                            text = "Abrir ficha en Google Play",
+                            color = EnduPalette.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            UpdateUiState.UP_TO_DATE, UpdateUiState.DOWNLOADING -> {
+                val info = storeInfo
+                val published = info?.isPublishedInStore == true
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(EnduPalette.Success.copy(alpha = 0.12f))
+                        .border(1.dp, EnduPalette.Success.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(EnduPalette.Success.copy(alpha = 0.2f))
+                    ) {
+                        CheckCircleIcon(color = EnduPalette.Success, size = 18.dp)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (published) "Estás al día" else "Actualizaciones por $storeName",
+                            color = EnduPalette.TextPrimary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (published) {
+                                "Tienes la última versión disponible en $storeName (v$currentVersion)."
+                            } else {
+                                info?.statusDetail
+                                    ?: "Las actualizaciones de esta edición se gestionan de forma segura a través de $storeName."
+                            },
+                            color = EnduPalette.TextSecondary,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+
+                val latestNotes = info?.releaseNotes
+                if (!latestNotes.isNullOrBlank()) {
+                    ReleaseNotesCard(
+                        title = "Cambios en v${info.availableVersionName ?: currentVersion}:",
+                        notes = latestNotes
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { checkStoreUpdates() },
+                        colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.SurfaceHigh),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f).height(40.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            RefreshArrowsIcon(color = EnduPalette.Accent, size = 15.dp)
+                            Text(
+                                text = "Comprobar",
+                                color = EnduPalette.TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    val storeUrl = info?.storeUrl
+                    if (!storeUrl.isNullOrBlank()) {
+                        Button(
+                            onClick = {
+                                coroutineScope.launch {
+                                    PlatformAppUpdater.startStoreUpdate(storeUrl)
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.SurfaceHigh),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(40.dp)
+                        ) {
+                            Text(
+                                text = "Abrir $storeName",
+                                color = EnduPalette.Accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            UpdateUiState.ERROR -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(EnduPalette.SurfaceHigh)
+                        .padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    WarningTriangleIcon(color = EnduPalette.Warning, size = 24.dp)
+                    Text(
+                        text = "No se pudo consultar $storeName",
+                        color = EnduPalette.Danger,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = errorMessage ?: "Comprueba tu conexión a Internet.",
+                        color = EnduPalette.TextMuted,
+                        fontSize = 11.5.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { checkStoreUpdates() },
+                            colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.Surface),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                RefreshArrowsIcon(color = EnduPalette.Accent, size = 14.dp)
+                                Text("Reintentar", color = EnduPalette.TextPrimary, fontSize = 12.sp)
+                            }
+                        }
+                        if (isAndroid) {
+                            Button(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        PlatformAppUpdater.startStoreUpdate(null)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.Surface),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("Abrir $storeName", color = EnduPalette.Accent, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

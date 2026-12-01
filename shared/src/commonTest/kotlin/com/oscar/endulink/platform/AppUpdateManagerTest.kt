@@ -51,4 +51,61 @@ class AppUpdateManagerTest {
         ).jsonArray
         assertNull(AppUpdateManager.selectReleaseForChannel(onlyStable, isTestChannel = true))
     }
+
+    @Test
+    fun testAppStoreLookupParsesNewerVersion() {
+        val payload = """
+            {
+              "resultCount": 1,
+              "results": [
+                {
+                  "trackId": 6741234567,
+                  "version": "0.6.0",
+                  "releaseNotes": "Mejoras en navegación GPX y TFT",
+                  "trackViewUrl": "https://apps.apple.com/es/app/endulink/id6741234567"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = AppUpdateManager.parseAppStoreLookupResponse(payload, currentVersion = "0.5.0")
+        assertNotNull(parsed)
+        assertTrue(parsed.isUpdateAvailable)
+        assertTrue(parsed.isPublishedInStore)
+        assertEquals("0.6.0", parsed.availableVersionName)
+        assertEquals("Mejoras en navegación GPX y TFT", parsed.releaseNotes)
+        assertEquals("https://apps.apple.com/app/id6741234567", parsed.storeUrl)
+    }
+
+    @Test
+    fun testAppStoreLookupUpToDateAndEmpty() {
+        val sameVersionPayload = """
+            {
+              "resultCount": 1,
+              "results": [
+                {
+                  "trackId": 6741234567,
+                  "version": "0.5.0",
+                  "releaseNotes": "Versión inicial"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val upToDate = AppUpdateManager.parseAppStoreLookupResponse(sameVersionPayload, currentVersion = "0.5.0")
+        assertNotNull(upToDate)
+        assertFalse(upToDate.isUpdateAvailable)
+        assertTrue(upToDate.isPublishedInStore)
+
+        val emptyPayload = """{ "resultCount": 0, "results": [] }"""
+        assertNull(AppUpdateManager.parseAppStoreLookupResponse(emptyPayload, currentVersion = "0.5.0"))
+    }
+
+    @Test
+    fun testFormatVersionCode() {
+        assertEquals("0.5.0", AppUpdateManager.formatVersionCode(500))
+        assertEquals("0.5.1", AppUpdateManager.formatVersionCode(501))
+        assertEquals("1.2.3", AppUpdateManager.formatVersionCode(10203))
+        assertNull(AppUpdateManager.formatVersionCode(0))
+    }
 }

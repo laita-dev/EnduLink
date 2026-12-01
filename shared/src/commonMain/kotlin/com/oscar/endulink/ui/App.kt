@@ -155,7 +155,11 @@ fun App() {
     var routeForDetailId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        if (!com.oscar.endulink.platform.PlatformAppUpdater.isStoreManagedDistribution()) {
+        if (com.oscar.endulink.platform.PlatformAppUpdater.isStoreManagedDistribution()) {
+            com.oscar.endulink.platform.PlatformAppUpdater.checkStoreUpdate().onSuccess { info ->
+                hasUpdateAvailable = info.isUpdateAvailable
+            }
+        } else {
             AppUpdateManager.checkForUpdate().onSuccess { info ->
                 hasUpdateAvailable = info.isNewer
             }
