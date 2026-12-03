@@ -32,51 +32,29 @@ Conecta tu móvil por Wi-Fi a cuadros TFT compatibles con **EasyConn / Carbit Ri
 
 ---
 
-## Cómo instalarla
+## Cómo instalarla (Fase Beta)
 
-Descarga siempre la última versión disponible desde [**Releases en GitHub**](https://github.com/laita-dev/EnduLink/releases) o consulta la [**página del proyecto**](https://laita-dev.github.io/EnduLink/).
+EnduLink se encuentra actualmente en **fase beta abierta** tanto en **Google Play** como en **TestFlight**. Puedes consultar también la [**web del proyecto**](https://laita-dev.github.io/EnduLink/).
 
 ---
 
-### Android
+### Android (Google Play Beta)
 
 > **Requisitos:** Android 8.0 (API 26) o superior.
 
-1. Entra desde el móvil en [**Releases**](https://github.com/laita-dev/EnduLink/releases) y descarga el archivo **`androidApp-release.apk`** de la última versión publicada. *(Distribución en Google Play Store en preparación).*
-2. Abre el archivo descargado. Si es la primera vez que instalas una app fuera de Google Play, Android te pedirá permiso para **instalar aplicaciones desconocidas** desde tu navegador o gestor de archivos; acéptalo.
-3. Pulsa **Instalar** y listo.
-
-#### Actualizaciones en Android
-- **Versión de GitHub (APK):** EnduLink comprueba actualizaciones desde dentro de la app (en **Ajustes**) y descarga e inicia el instalador automáticamente.
-- **Versión de tienda (Play Store):** gestionada mediante las actualizaciones nativas de Google Play.
+1. **Únete al grupo de testers:** [groups.google.com/g/endulink-testers](https://groups.google.com/g/endulink-testers)
+2. **Activa tu acceso a la beta:** [play.google.com/apps/testing/com.laitadev.endulink](https://play.google.com/apps/testing/com.laitadev.endulink)
+3. **Descarga la app** desde esa misma página o directamente aquí: [play.google.com/store/apps/details?id=com.laitadev.endulink](https://play.google.com/store/apps/details?id=com.laitadev.endulink)
 
 ---
 
-### iOS / iPadOS
+### iOS / iPadOS (TestFlight)
 
-> **Requisitos:** iPhone o iPad con **iOS / iPadOS 16.0 o superior**. *(Distribución en App Store en curso; mientras tanto puedes instalarla mediante SideStore o Sideloadly).*
->
-> **Nota importante sobre cuentas Apple gratuitas:** Las apps instaladas con un Apple ID gratuito caducan cada **7 días** (y Apple permite un máximo de 3 apps firmadas a la vez). Pasados 7 días basta con renovarla **sin perder tus tracks ni tus mapas descargados**.
+> **Requisitos:** iPhone o iPad con **iOS / iPadOS 16.0 o superior**.
 
-#### Opción A: SideStore (sin ordenador tras la configuración inicial)
-Añade la fuente oficial de EnduLink en **SideStore** para instalar y actualizar directamente desde tu iPhone o iPad:
-```text
-https://raw.githubusercontent.com/laita-dev/EnduLink/main/sidestore-source.json
-```
-
-#### Opción B: Sideloadly (desde Windows o Mac)
-1. Descarga **`EnduLink-unsigned.ipa`** desde [**Releases**](https://github.com/laita-dev/EnduLink/releases) en tu ordenador.
-2. Descarga e instala **Sideloadly** desde [sideloadly.io](https://sideloadly.io).
-   - **En Windows:** instala las versiones clásicas web de **iTunes** e **iCloud para Windows** (no las de Microsoft Store) y abre iTunes una vez.
-   - **En Mac:** no necesitas instalar iTunes ni iCloud por separado.
-3. Conecta el iPhone o iPad por cable USB y pulsa **Confiar en este ordenador**.
-4. En **Sideloadly**, selecciona tu dispositivo en **iDevice**, arrastra **`EnduLink-unsigned.ipa`**, introduce tu **Apple ID** y pulsa **Start** hasta que muestre **`Done`**.
-
-#### Primer arranque en iOS / iPadOS (sideload)
-Antes de abrir **EnduLink** por primera vez tras instalarla por SideStore/Sideloadly:
-1. Activa el **Modo de desarrollador** en **Ajustes > Privacidad y seguridad > Modo de desarrollador** y reinicia si te lo pide.
-2. Confía en tu certificado en **Ajustes > General > Gestión de dispositivos y VPN** (toca tu Apple ID y pulsa **Confiar**).
-3. Abre **EnduLink** y concede los permisos de Ubicación (*Siempre* para rodar con el móvil en el bolsillo), Cámara (para escanear el QR de la moto o de grupo) y Red local.
+1. Descarga **TestFlight** desde la App Store en tu iPhone o iPad.
+2. **Únete a la beta aquí:** [testflight.apple.com/join/h2wHdAjP](https://testflight.apple.com/join/h2wHdAjP)
+3. Pulsa **Instalar** dentro de TestFlight para recibir las actualizaciones automáticamente.
 
 ---
 
@@ -98,4 +76,4 @@ Antes de abrir **EnduLink** por primera vez tras instalarla por SideStore/Sidelo
 
 ## Licencia
 
-Copyright © 2026 Oscar Laita (`laita-dev`). Todos los derechos reservados. Consulta el archivo [LICENSE](LICENSE) para más información: las versiones oficiales publicadas en Releases son de uso personal y gratuito, pero **no está permitida la copia, modificación, redistribución ni publicación en tiendas de aplicaciones** sin autorización expresa por escrito.
+Copyright © 2026 Oscar Laita (`laita-dev`). Todos los derechos reservados. Consulta el archivo [LICENSE](LICENSE) para más información: las versiones oficiales publicadas en nuestros canales oficiales (Google Play y App Store / TestFlight) son de uso personal y gratuito, pero **no está permitida la copia, modificación, redistribución ni publicación en tiendas de aplicaciones** sin autorización expresa por escrito.
