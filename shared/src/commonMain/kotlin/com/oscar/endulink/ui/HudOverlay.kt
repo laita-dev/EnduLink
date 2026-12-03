@@ -200,6 +200,7 @@ fun HudOverlay(
             slot = HudButtonSlot.LEFT,
             layout = hudLayout,
             followMode = followMode,
+            mapHeading = heading,
             isRecording = isRecording,
             bikeState = bikeState,
             groupRoomCode = groupRoomCode,
@@ -232,6 +233,7 @@ fun HudOverlay(
             slot = HudButtonSlot.RIGHT,
             layout = hudLayout,
             followMode = followMode,
+            mapHeading = heading,
             isRecording = isRecording,
             bikeState = bikeState,
             groupRoomCode = groupRoomCode,
@@ -850,6 +852,7 @@ private fun HudSideControlsColumn(
     slot: HudButtonSlot,
     layout: HudButtonsLayout,
     followMode: MapFollowMode,
+    mapHeading: Double,
     isRecording: Boolean,
     bikeState: BikeState,
     groupRoomCode: String?,
@@ -904,6 +907,7 @@ private fun HudSideControlsColumn(
                 CompassNorthIcon(
                     isHeadingMode = (followMode == MapFollowMode.FOLLOW_HEADING),
                     color = if (followMode == MapFollowMode.FOLLOW_HEADING) EnduPalette.Accent else Color(0xFFFF5252),
+                    mapHeadingDeg = mapHeading,
                     size = if (isTablet) 17.dp else 15.dp
                 )
             }
@@ -1200,6 +1204,7 @@ private fun HudBottomSection(
                             )
                             Text(
                                 text = when {
+                                    mapPickTarget == MapPickTarget.WAYPOINT -> "Ubicación del waypoint fijada en el centro"
                                     mapPickTarget == MapPickTarget.GENERATOR_ORIGIN -> "Origen (Punto A) fijado en el centro"
                                     mapPickTarget == MapPickTarget.GENERATOR_DESTINATION -> "Destino (Punto B) fijado en el centro"
                                     mapPickTarget == MapPickTarget.BUG_REPORT_LOCATION -> "Punto del fallo fijado en el centro"
@@ -1227,7 +1232,8 @@ private fun HudBottomSection(
                             Text(text = "Cancelar", color = EnduPalette.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
 
-                        val isGeneratorPick = mapPickTarget == MapPickTarget.GENERATOR_ORIGIN ||
+                        val isSingleConfirmPick = mapPickTarget == MapPickTarget.WAYPOINT ||
+                            mapPickTarget == MapPickTarget.GENERATOR_ORIGIN ||
                             mapPickTarget == MapPickTarget.GENERATOR_DESTINATION ||
                             mapPickTarget == MapPickTarget.BUG_REPORT_LOCATION
                         val hasActiveRoute = (searchPin != null || selectedRoute != null)
@@ -1251,7 +1257,7 @@ private fun HudBottomSection(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                        } else if (hasActiveRoute && !isGeneratorPick) {
+                        } else if (hasActiveRoute && !isSingleConfirmPick) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
@@ -1305,7 +1311,7 @@ private fun HudBottomSection(
                                 CheckMarkIcon(color = EnduPalette.OnAccent, size = 14.dp)
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "Confirmar punto",
+                                    text = if (mapPickTarget == MapPickTarget.WAYPOINT) "Confirmar waypoint" else "Confirmar punto",
                                     color = EnduPalette.OnAccent,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
@@ -2032,21 +2038,22 @@ private fun DroppedPinCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1.15f)
                     .height(32.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(Color(0xFF00E5FF).copy(alpha = 0.22f))
-                    .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(7.dp))
+                    .background(Color(0xFFFFC107).copy(alpha = 0.2f))
+                    .border(1.dp, Color(0xFFFFC107), RoundedCornerShape(7.dp))
                     .clickable { onSaveDroppedPinAsWaypoint() }
                     .padding(horizontal = 6.dp)
             ) {
-                SaveBookmarkIcon(color = Color(0xFF00E5FF), size = 12.dp)
+                MapPinTargetIcon(color = Color(0xFFFFC107), size = 12.dp)
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "Guardar",
-                    color = Color(0xFF00E5FF),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold
+                    text = "Crear Waypoint",
+                    color = Color(0xFFFFC107),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
             }
         }

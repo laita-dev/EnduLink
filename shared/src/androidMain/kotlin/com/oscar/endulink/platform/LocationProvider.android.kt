@@ -7,12 +7,14 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
 import com.oscar.endulink.bike.AndroidBikeKeysStorage
@@ -21,7 +23,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.roundToInt
 
 actual class LocationProvider actual constructor() : LocationListener, SensorEventListener {
@@ -35,11 +36,10 @@ actual class LocationProvider actual constructor() : LocationListener, SensorEve
     private val _liveHeadingFlow = MutableStateFlow(0.0)
     actual val liveHeadingFlow: StateFlow<Double> = _liveHeadingFlow.asStateFlow()
 
-    @kotlin.concurrent.Volatile
-    private var hasHeading: Boolean = false
+    private val headingFusion = HeadingFusionTracker()
 
     actual val hasLiveHeading: Boolean
-        get() = hasHeading
+        get() = headingFusion.hasValidHeading
 
     private val context: Context?
         get() = AndroidBikeKeysStorage.appContext
@@ -51,10 +51,11 @@ actual class LocationProvider actual constructor() : LocationListener, SensorEve
     // Buffers preasignados para cero allocations en onSensorChanged (50-100 Hz)
     private val rotationMatrix = FloatArray(9)
     private val adjustedMatrix = FloatArray(9)
+    private val uprightMatrix = FloatArray(9)
     private val orientation = FloatArray(3)
 
-    private var currentHeading: Double = 0.0
-    private var smoothedHeading: Double = 0.0
+    private var isDeviceUpright: Boolean = false
+    private var rotationSensorAccuracy: Int = SensorManager.SENSOR_STATUS_ACCURACY_HIGH
     private var geomagneticField: GeomagneticField? = null
 
     private var lastAcceptedLocation: Location? = null
@@ -62,7 +63,6 @@ actual class LocationProvider actual constructor() : LocationListener, SensorEve
     private var lastGpsFixMs: Long = 0L
     private var lastOutlierLocation: Location? = null
     private var consecutiveOutliers: Int = 0
-    private var lastSensorSampleMs: Long = 0L
     private var lastLiveHeadingEmitMs: Long = 0L
     private var lastLiveEmittedHeading: Double = -1.0
     private var lastHeadingEmitMs: Long = 0L
@@ -122,16 +122,19 @@ actual class LocationProvider actual constructor() : LocationListener, SensorEve
         }
         lastDisplayRotationCheckMs = nowMs
         val ctx = context ?: return cachedDisplayRotation
-        cachedDisplayRotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                ctx.display?.rotation ?: Surface.ROTATION_0
-            } catch (_: Exception) {
-                Surface.ROTATION_0
+        cachedDisplayRotation = try {
+            val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val defaultDisplay = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+            if (defaultDisplay != null) {
+                defaultDisplay.rotation
+            } else {
+                @Suppress("DEPRECATION")
+                val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                @Suppress("DEPRECATION")
+                wm?.defaultDisplay?.rotation ?: Surface.ROTATION_0
             }
-        } else {
-            @Suppress("DEPRECATION")
-            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-            wm?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+        } catch (_: Exception) {
+            Surface.ROTATION_0
         }
         return cachedDisplayRotation
     }
@@ -300,23 +303,31 @@ actual class LocationProvider actual constructor() : LocationListener, SensorEve
         } catch (_: Exception) {}
 
         val speedKmh = (location.speed * 3.6).let { (it * 10.0).roundToInt() / 10.0 }
-        val course = if (location.hasBearing() && speedKmh > 3.0) {
-            location.bearing.toDouble()
+        val nativeCourseAcc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearingAccuracy()) {
+            location.bearingAccuracyDegrees.toDouble()
         } else {
-            currentHeading
+            null
         }
+        val headingRes = headingFusion.onLocationUpdate(
+            coord = coord,
+            speedKmh = speedKmh,
+            horizontalAccuracyM = accuracy.toDouble(),
+            nativeCourseDeg = if (location.hasBearing()) location.bearing.toDouble() else null,
+            nativeCourseAccuracyDeg = nativeCourseAcc
+        )
 
-        if (location.hasBearing() && speedKmh > 3.0) {
-            hasHeading = true
-            _liveHeadingFlow.value = course
+        if (headingRes.shouldEmitLive) {
+            lastLiveEmittedHeading = headingRes.headingDegrees
+            lastLiveHeadingEmitMs = nowMs
+            _liveHeadingFlow.value = headingRes.headingDegrees
         }
 
         _telemetryFlow.value = RiderTelemetry(
             coordinate = coord,
             altitudeM = location.altitude,
             speedKmh = speedKmh,
-            headingDegrees = course,
-            hasValidHeading = location.hasBearing() || hasHeading,
+            headingDegrees = headingRes.headingDegrees,
+            hasValidHeading = headingRes.hasValidHeading,
             horizontalAccuracyM = location.accuracy.toDouble()
         )
     }
@@ -324,6 +335,9 @@ actual class LocationProvider actual constructor() : LocationListener, SensorEve
     override fun onSensorChanged(event: SensorEvent?) {
         if (event?.sensor?.type == Sensor.TYPE_ROTATION_VECTOR) {
             val nowMs = SystemClock.elapsedRealtime()
+            if (event.accuracy != SensorManager.SENSOR_STATUS_NO_CONTACT) {
+                rotationSensorAccuracy = event.accuracy
+            }
             SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
 
             // Remapear los ejes del sensor según la orientación visual de la pantalla (cacheada cada 500ms)
@@ -349,58 +363,64 @@ actual class LocationProvider actual constructor() : LocationListener, SensorEve
             }
 
             SensorManager.remapCoordinateSystem(rotationMatrix, axisX, axisY, adjustedMatrix)
-            SensorManager.getOrientation(adjustedMatrix, orientation)
+            // Evitar inversión de 180° (gimbal lock) cuando el móvil va erguido en el soporte de la moto
+            val yWorldZ = adjustedMatrix[7]
+            val zWorldZ = adjustedMatrix[8]
+            isDeviceUpright = if (isDeviceUpright) {
+                yWorldZ > 0.58f || (zWorldZ < -0.15f && yWorldZ > 0.25f)
+            } else {
+                yWorldZ > 0.70f || (zWorldZ < -0.15f && yWorldZ > 0.35f)
+            }
+            val finalMatrix = if (isDeviceUpright) {
+                SensorManager.remapCoordinateSystem(adjustedMatrix, SensorManager.AXIS_X, SensorManager.AXIS_Z, uprightMatrix)
+                uprightMatrix
+            } else {
+                adjustedMatrix
+            }
+            SensorManager.getOrientation(finalMatrix, orientation)
             val rawAzimuthDeg = (Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0
 
             // Corrección de Norte Magnético a Norte Verdadero con la declinación local
             val declination = geomagneticField?.declination ?: 0.0f
             val trueAzimuthDeg = (rawAzimuthDeg + declination + 360.0) % 360.0
 
-            // Filtro paso bajo dependiente de dt (tau = 85ms): fluido sin lag ni temblor de mano
-            if (!hasHeading) {
-                smoothedHeading = trueAzimuthDeg
-                hasHeading = true
-            } else {
-                val dtSec = if (lastSensorSampleMs > 0L) {
-                    ((nowMs - lastSensorSampleMs) / 1000.0).coerceIn(0.005, 0.25)
-                } else {
-                    0.02
-                }
-                val alpha = 1.0 - exp(-dtSec / 0.085)
-                val diff = ((trueAzimuthDeg - smoothedHeading + 540.0) % 360.0) - 180.0
-                smoothedHeading = (smoothedHeading + diff * alpha + 360.0) % 360.0
-            }
-            lastSensorSampleMs = nowMs
-            currentHeading = smoothedHeading
+            val isReliable = rotationSensorAccuracy >= SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
+            val fusedHeading = headingFusion.onCompassSample(
+                rawTrueHeadingDeg = trueAzimuthDeg,
+                isReliable = isReliable,
+                nowMs = nowMs
+            ) ?: return
 
             // 1. Canal ligero de alta frecuencia (~60 Hz) solo para la rotación visual del mapa/flecha
             val current = _telemetryFlow.value
-            if (current.speedKmh <= 3.0) {
-                val liveDelta = if (lastLiveEmittedHeading < 0.0) {
-                    999.0
-                } else {
-                    abs(((currentHeading - lastLiveEmittedHeading + 540.0) % 360.0) - 180.0)
-                }
-                if (liveDelta >= 0.15 && (nowMs - lastLiveHeadingEmitMs >= 14L || lastLiveEmittedHeading < 0.0)) {
-                    lastLiveHeadingEmitMs = nowMs
-                    lastLiveEmittedHeading = currentHeading
-                    _liveHeadingFlow.value = currentHeading
-                }
+            val liveDelta = if (lastLiveEmittedHeading < 0.0) {
+                999.0
+            } else {
+                abs(shortestAngleDeltaDeg(lastLiveEmittedHeading, fusedHeading))
+            }
+            if (liveDelta >= 0.15 && (nowMs - lastLiveHeadingEmitMs >= 14L || lastLiveEmittedHeading < 0.0)) {
+                lastLiveHeadingEmitMs = nowMs
+                lastLiveEmittedHeading = fusedHeading
+                _liveHeadingFlow.value = fusedHeading
             }
 
             // 2. Telemetría general (TFT / grupo) con throttling conservador para no disparar recomposiciones ni recálculos
-            val angularDelta = abs(((currentHeading - current.headingDegrees + 540.0) % 360.0) - 180.0)
-            if (current.speedKmh <= 3.0 && (!current.hasValidHeading || (angularDelta >= 3.0 && nowMs - lastHeadingEmitMs >= 300L))) {
+            val angularDelta = abs(shortestAngleDeltaDeg(current.headingDegrees, fusedHeading))
+            if (!current.hasValidHeading || (angularDelta >= 3.0 && nowMs - lastHeadingEmitMs >= 300L)) {
                 lastHeadingEmitMs = nowMs
                 _telemetryFlow.value = current.copy(
-                    headingDegrees = currentHeading,
+                    headingDegrees = fusedHeading,
                     hasValidHeading = true
                 )
             }
         }
     }
 
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        if (sensor?.type == Sensor.TYPE_ROTATION_VECTOR) {
+            rotationSensorAccuracy = accuracy
+        }
+    }
     override fun onProviderEnabled(provider: String) {}
     override fun onProviderDisabled(provider: String) {}
     @Deprecated("Deprecated in Java")

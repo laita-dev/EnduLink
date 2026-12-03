@@ -1,5 +1,7 @@
 package com.oscar.endulink.trail
 
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import kotlin.test.*
 
 class GPXParserTest {
@@ -47,13 +49,38 @@ class GPXParserTest {
 
     @Test
     fun testReverseRoute() {
-        val route = GPXParser.parse(sampleGpx, fallbackName = "ruta.gpx")
+        val route = GPXParser.parse(sampleGpx, fallbackName = "ruta.gpx").copy(
+            strokeScale = 1.45f,
+            opacity = 0.65f
+        )
         val reversed = route.reversedRoute()
 
         assertEquals(3, reversed.points.size)
         assertEquals(40.7200, reversed.points[0].latitude)
         assertEquals(40.7000, reversed.points[2].latitude)
         assertTrue(reversed.isInverted)
+        assertEquals(1.45f, reversed.strokeScale)
+        assertEquals(0.65f, reversed.opacity)
+    }
+
+    @Test
+    fun testRouteStyleBackwardCompatibleJsonDefaults() {
+        val legacyJson = """
+            {
+              "id": "legacy_1",
+              "name": "Track Antiguo",
+              "fileName": "legacy.gpx",
+              "points": [],
+              "waypoints": [],
+              "totalDistanceKm": 12.4,
+              "elevationGainM": 320.0,
+              "importedAtEpochMs": 1700000000000
+            }
+        """.trimIndent()
+        val json = Json { ignoreUnknownKeys = true }
+        val decoded = json.decodeFromString<GPXRoute>(legacyJson)
+        assertEquals(1.0f, decoded.strokeScale)
+        assertEquals(0.92f, decoded.opacity)
     }
 
     @Test

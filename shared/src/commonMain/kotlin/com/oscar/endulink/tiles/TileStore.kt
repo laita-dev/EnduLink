@@ -17,7 +17,8 @@ data class OfflineDownloadProgress(
     val label: String = "",
     val completed: Int = 0,
     val total: Int = 0,
-    val failed: Int = 0
+    val failed: Int = 0,
+    val packageKey: String? = null
 )
 
 data class OverzoomBitmapResult(
@@ -108,6 +109,7 @@ class TileStore(
     private val missingOnDisk = TileLruCache<TileCoord, Boolean>(4096)
 
     private val progressLock = SynchronizedLock()
+    private var downloadSessionId: Long = 0L
 
     // Registro persistente de paquetes y zonas descargadas
     private val _downloadedPackages = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
@@ -496,15 +498,28 @@ class TileStore(
     ) {
         downloadJob?.cancel()
         isCancelled = false
+        val sessionId = progressLock.withLock { ++downloadSessionId }
+        onProgress(OfflineDownloadProgress(isDownloading = true, label = label, completed = 0, total = 0, failed = 0, packageKey = packageKey))
         downloadJob = scope.launch(Dispatchers.Default) {
-            onProgress(OfflineDownloadProgress(isDownloading = true, label = label, completed = 0, total = 0, failed = 0))
-            val sequence = BoundingBoxTileSequence(bbox, layer, minZ, maxZ)
-            runBoundingBoxDownloadWorkers(sequence, label, packageKey, onProgress)
+            var completedNormally = false
+            try {
+                val sequence = BoundingBoxTileSequence(bbox, layer, minZ, maxZ)
+                runBoundingBoxDownloadWorkers(sequence, label, packageKey, onProgress)
+                completedNormally = true
+            } finally {
+                if (!completedNormally) {
+                    val isCurrent = progressLock.withLock { downloadSessionId == sessionId }
+                    if (isCurrent) {
+                        onProgress(OfflineDownloadProgress(isDownloading = false, label = label, completed = 0, total = 0, failed = 0, packageKey = packageKey))
+                    }
+                }
+            }
         }
     }
 
     fun cancelDownload() {
         isCancelled = true
+        progressLock.withLock { ++downloadSessionId }
         downloadJob?.cancel()
         downloadJob = null
     }
@@ -517,16 +532,29 @@ class TileStore(
     ) {
         downloadJob?.cancel()
         isCancelled = false
+        val sessionId = progressLock.withLock { ++downloadSessionId }
+        onProgress(OfflineDownloadProgress(isDownloading = true, label = label, completed = 0, total = tiles.size, failed = 0, packageKey = packageKey))
         downloadJob = scope.launch(Dispatchers.Default) {
-            var nextIndex = 0
-            runDownloadWorkers(
-                total = tiles.size,
-                layer = tiles.firstOrNull()?.layer,
-                nextTile = { if (nextIndex < tiles.size) tiles[nextIndex++] else null },
-                label = label,
-                packageKey = packageKey,
-                onProgress = onProgress
-            )
+            var completedNormally = false
+            try {
+                var nextIndex = 0
+                runDownloadWorkers(
+                    total = tiles.size,
+                    layer = tiles.firstOrNull()?.layer,
+                    nextTile = { if (nextIndex < tiles.size) tiles[nextIndex++] else null },
+                    label = label,
+                    packageKey = packageKey,
+                    onProgress = onProgress
+                )
+                completedNormally = true
+            } finally {
+                if (!completedNormally) {
+                    val isCurrent = progressLock.withLock { downloadSessionId == sessionId }
+                    if (isCurrent) {
+                        onProgress(OfflineDownloadProgress(isDownloading = false, label = label, completed = 0, total = 0, failed = 0, packageKey = packageKey))
+                    }
+                }
+            }
         }
     }
 
@@ -555,7 +583,7 @@ class TileStore(
         onProgress: (OfflineDownloadProgress) -> Unit
     ) {
         if (total <= 0) {
-            onProgress(OfflineDownloadProgress(isDownloading = false, label = label, completed = 0, total = 0, failed = 0))
+            onProgress(OfflineDownloadProgress(isDownloading = false, label = label, completed = 0, total = 0, failed = 0, packageKey = packageKey))
             return
         }
 
@@ -564,7 +592,7 @@ class TileStore(
         var failed = 0
         var lastEmitMs = 0L
 
-        onProgress(OfflineDownloadProgress(isDownloading = true, label = label, completed = 0, total = total, failed = 0))
+        onProgress(OfflineDownloadProgress(isDownloading = true, label = label, completed = 0, total = total, failed = 0, packageKey = packageKey))
 
         coroutineScope {
             val workers = (0 until workerCount).map {
@@ -618,7 +646,8 @@ class TileStore(
                                     label = label,
                                     completed = completed,
                                     total = total,
-                                    failed = failed
+                                    failed = failed,
+                                    packageKey = packageKey
                                 )
                             }
                         }
@@ -632,7 +661,7 @@ class TileStore(
         if (!isCancelled && completed > 0 && failed <= total / 5 && packageKey != null) {
             markPackageDownloaded(packageKey)
         }
-        onProgress(OfflineDownloadProgress(isDownloading = false, label = label, completed = completed, total = total, failed = failed))
+        onProgress(OfflineDownloadProgress(isDownloading = false, label = label, completed = completed, total = total, failed = failed, packageKey = packageKey))
     }
 
     fun clearDiskCache() {

@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.oscar.endulink.trail.LoopDirection
@@ -707,6 +708,7 @@ fun CompassNorthIcon(
     isHeadingMode: Boolean,
     color: Color,
     modifier: Modifier = Modifier,
+    mapHeadingDeg: Double = 0.0,
     size: Dp = 15.dp
 ) {
     Canvas(modifier = modifier.size(size)) {
@@ -725,18 +727,20 @@ fun CompassNorthIcon(
             }
             drawPath(arrow, color)
         } else {
-            // Letra "N" vectorial centrada geométricamente (0.20..0.80 en X, 0.16..0.84 en Y)
+            // Letra "N" vectorial centrada geométricamente y rotada según el giro manual del mapa
             val nPath = Path().apply {
                 moveTo(w * 0.22f, h * 0.82f)
                 lineTo(w * 0.22f, h * 0.18f)
                 lineTo(w * 0.78f, h * 0.82f)
                 lineTo(w * 0.78f, h * 0.18f)
             }
-            drawPath(
-                path = nPath,
-                color = color,
-                style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
+            rotate(degrees = -mapHeadingDeg.toFloat(), pivot = Offset(w * 0.5f, h * 0.5f)) {
+                drawPath(
+                    path = nPath,
+                    color = color,
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
         }
     }
 }

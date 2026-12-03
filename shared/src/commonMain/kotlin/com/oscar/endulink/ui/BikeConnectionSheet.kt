@@ -20,6 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -38,9 +40,11 @@ import com.oscar.endulink.platform.openPhoneNotificationAccessSettings
 import com.oscar.endulink.platform.showPlatformToast
 import com.oscar.endulink.platform.supportsSystemWideNotificationCapture
 import com.oscar.endulink.tiles.MapLayer
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 @Composable
 fun BikeConnectionSheet(
@@ -90,6 +94,8 @@ fun BikeConnectionSheet(
     }
     val clipboardManager = LocalClipboardManager.current
     val scrollState = rememberScrollState()
+    val uiScope = rememberCoroutineScope()
+    var wifiCardScrollY by remember { mutableIntStateOf(0) }
     val showSystemNotifAccess = remember { supportsSystemWideNotificationCapture() }
     var hasNotificationAccess by remember { mutableStateOf(isPhoneNotificationAccessGranted()) }
 
@@ -227,7 +233,11 @@ fun BikeConnectionSheet(
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = EnduPalette.Surface),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            wifiCardScrollY = coords.positionInParent().y.roundToInt()
+                        }
                 ) {
                     Column(
                         modifier = Modifier
@@ -235,12 +245,79 @@ fun BikeConnectionSheet(
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = "ESTADO DE TRANSMISIÓN",
-                            color = EnduPalette.TextMuted,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "ESTADO DE TRANSMISIÓN",
+                                color = EnduPalette.TextMuted,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            if (bikeQr != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(EnduPalette.Success.copy(alpha = 0.16f))
+                                            .border(1.dp, EnduPalette.Success.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                uiScope.launch {
+                                                    scrollState.animateScrollTo(wifiCardScrollY)
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        CheckCircleIcon(color = EnduPalette.Success, size = 13.dp)
+                                        Text(
+                                            text = "QR · ${bikeQr.ssid.take(14)}",
+                                            color = EnduPalette.Success,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(EnduPalette.SurfaceHigh)
+                                            .clickable { launchQrScanner() }
+                                    ) {
+                                        QrScannerIcon(color = EnduPalette.Accent, size = 14.dp)
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(EnduPalette.Accent.copy(alpha = 0.18f))
+                                        .border(1.dp, EnduPalette.Accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                        .clickable { launchQrScanner() }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    QrScannerIcon(color = EnduPalette.Accent, size = 14.dp)
+                                    Text(
+                                        text = "Escanear QR",
+                                        color = EnduPalette.Accent,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
 
                         // Fila de estado
                         Row(
@@ -331,7 +408,11 @@ fun BikeConnectionSheet(
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = EnduPalette.Surface),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            wifiCardScrollY = coords.positionInParent().y.roundToInt()
+                        }
                 ) {
                     Column(
                         modifier = Modifier
@@ -881,7 +962,11 @@ fun BikeConnectionSheet(
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = EnduPalette.Surface),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            wifiCardScrollY = coords.positionInParent().y.roundToInt()
+                        }
                 ) {
                     Column(
                         modifier = Modifier

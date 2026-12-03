@@ -6,8 +6,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,11 +44,14 @@ fun SaveWaypointDialog(
     initialName: String,
     initialSymbol: String = "flag",
     coordinate: GeoCoord,
-    onSave: (name: String, symbol: String) -> Unit,
+    riderCoord: GeoCoord? = null,
+    onPickOnMap: (currentName: String, currentSymbol: String) -> Unit = { _, _ -> },
+    onSave: (name: String, symbol: String, coordinate: GeoCoord) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(initialName) }
-    var selectedSymbol by remember { mutableStateOf(initialSymbol) }
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    var selectedSymbol by remember(initialSymbol) { mutableStateOf(initialSymbol) }
+    var selectedCoord by remember(coordinate) { mutableStateOf(coordinate) }
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -59,6 +64,7 @@ fun SaveWaypointDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(20.dp)
         ) {
             // Título
@@ -154,14 +160,79 @@ fun SaveWaypointDialog(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Coordenadas
-            val latStr = (coordinate.latitude * 10000.0).roundToInt() / 10000.0
-            val lonStr = (coordinate.longitude * 10000.0).roundToInt() / 10000.0
+            // Coordenadas y selector de ubicación
+            val latStr = (selectedCoord.latitude * 10000.0).roundToInt() / 10000.0
+            val lonStr = (selectedCoord.longitude * 10000.0).roundToInt() / 10000.0
             Text(
-                text = "📍 $latStr, $lonStr",
+                text = "UBICACIÓN",
                 color = EnduPalette.TextMuted,
-                fontSize = 11.sp
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
             )
+            Spacer(modifier = Modifier.height(6.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(EnduPalette.SurfaceHigh)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "📍 $latStr, $lonStr",
+                    color = EnduPalette.TextSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EnduPalette.Accent.copy(alpha = 0.2f))
+                            .border(1.dp, EnduPalette.Accent.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .clickable { onPickOnMap(name, selectedSymbol) }
+                            .padding(horizontal = 8.dp)
+                    ) {
+                        MapPinTargetIcon(color = EnduPalette.Accent, size = 13.dp)
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Elegir en mapa",
+                            color = EnduPalette.Accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (riderCoord != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(EnduPalette.Surface)
+                                .border(1.dp, EnduPalette.Outline, RoundedCornerShape(8.dp))
+                                .clickable { selectedCoord = riderCoord }
+                                .padding(horizontal = 8.dp)
+                        ) {
+                            Text(
+                                text = "Usar mi GPS",
+                                color = EnduPalette.TextPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -196,7 +267,7 @@ fun SaveWaypointDialog(
                         .background(EnduPalette.Accent)
                         .clickable {
                             val finalName = name.trim().ifEmpty { "Punto" }
-                            onSave(finalName, selectedSymbol)
+                            onSave(finalName, selectedSymbol, selectedCoord)
                             onDismiss()
                         }
                 ) {

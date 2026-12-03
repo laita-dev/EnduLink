@@ -45,7 +45,7 @@ android {
         val envVersionName = project.findProperty("appVersionName") as? String
         val envVersionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull()
 
-        val resolvedVersionName = envVersionName ?: "0.5.0"
+        val resolvedVersionName = envVersionName ?: "0.5.1"
         val isPlayStoreBuild = (project.findProperty("isPlayStore") as? String)?.toBooleanStrictOrNull() ?: false
         val isTestBuild = (project.findProperty("isTestBuild") as? String)?.toBooleanStrictOrNull()
             ?: resolvedVersionName.contains("-")
@@ -55,7 +55,7 @@ android {
         val derivedVersionCode = if (versionParts.size >= 3) {
             versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
         } else {
-            500
+            501
         }
 
         applicationId = if (isTestBuild && !isPlayStoreBuild) "com.laitadev.endulink.test" else "com.laitadev.endulink"
@@ -66,7 +66,7 @@ android {
         resourceConfigurations += listOf("es", "en")
     }
 
-    val resolvedVersionForManifest = (project.findProperty("appVersionName") as? String) ?: "0.5.0"
+    val resolvedVersionForManifest = (project.findProperty("appVersionName") as? String) ?: "0.5.1"
     val isPlayStoreVariant = (project.findProperty("isPlayStore") as? String)?.toBooleanStrictOrNull() ?: false
     val isTestVariant = (project.findProperty("isTestBuild") as? String)?.toBooleanStrictOrNull()
         ?: resolvedVersionForManifest.contains("-")
@@ -128,5 +128,14 @@ dependencies {
     implementation(projects.shared)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Evitar androidx.fragment:1.1.0 obsoleta (aviso de Google Play SDK Index)")
+        }
+        implementation(libs.androidx.appcompat) {
+            because("Actualizar androidx.appcompat:1.1.0 transitiva de camera-view")
+        }
+    }
 }
 

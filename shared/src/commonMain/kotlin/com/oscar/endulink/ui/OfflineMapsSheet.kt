@@ -267,7 +267,9 @@ fun OfflineMapsSheet(
                                     offlineTargetLayer = offlineTargetLayer,
                                     selectedMaxZoomOverride = selectedMaxZoomOverride,
                                     existingEntry = existingEntry,
+                                    progress = progress,
                                     onDownload = { effMaxZ -> onDownloadRegion(preset, offlineTargetLayer, effMaxZ) },
+                                    onCancelDownload = onCancelDownload,
                                     onRemove = { key ->
                                         onRemovePackage(key)
                                         storageRevision++
@@ -332,7 +334,9 @@ fun OfflineMapsSheet(
                                 OfflineDownloadedPackageRow(
                                     packageKey = packageKey,
                                     spec = spec,
+                                    progress = progress,
                                     onRefresh = { onDownloadRegion(spec.preset, spec.layer, spec.maxZoom) },
+                                    onCancelDownload = onCancelDownload,
                                     onRemove = {
                                         onRemovePackage(packageKey)
                                         storageRevision++
@@ -646,7 +650,9 @@ private fun OfflinePresetRow(
     offlineTargetLayer: MapLayer,
     selectedMaxZoomOverride: Int?,
     existingEntry: Pair<String, OfflinePackageSpec>?,
+    progress: OfflineDownloadProgress,
     onDownload: (Int) -> Unit,
+    onCancelDownload: () -> Unit,
     onRemove: (String) -> Unit
 ) {
     val isDownloaded = existingEntry != null
@@ -654,6 +660,10 @@ private fun OfflinePresetRow(
         maxOf(selectedMaxZoomOverride ?: preset.maxZoom, preset.minZoom),
         offlineTargetLayer.maxNativeZoom
     )
+    val expectedPrefix = "${preset.id}_${offlineTargetLayer.raw}@"
+    val isThisDownloading = progress.isDownloading && progress.packageKey?.startsWith(expectedPrefix) == true
+    val pct = if (progress.total > 0) (progress.completed.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f) else 0f
+
     val estimate = remember(preset.id, offlineTargetLayer, effMaxZ) {
         val bbox = MapBoundingBox(preset.minLat, preset.maxLat, preset.minLon, preset.maxLon)
         val tiles = TileMath.countBoundingBoxTilesLong(
@@ -667,106 +677,174 @@ private fun OfflinePresetRow(
     val estTiles = estimate.first
     val estBytes = estimate.second
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(EnduPalette.Surface)
             .border(
-                width = if (isDownloaded) 1.dp else 0.5.dp,
-                color = if (isDownloaded) EnduPalette.Success.copy(alpha = 0.65f) else EnduPalette.Outline,
+                width = when {
+                    isThisDownloading -> 1.5.dp
+                    isDownloaded -> 1.dp
+                    else -> 0.5.dp
+                },
+                color = when {
+                    isThisDownloading -> EnduPalette.Accent
+                    isDownloaded -> EnduPalette.Success.copy(alpha = 0.65f)
+                    else -> EnduPalette.Outline
+                },
                 shape = RoundedCornerShape(10.dp)
             )
             .padding(10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = preset.name,
-                    color = EnduPalette.TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (isDownloaded) {
-                    CheckCircleIcon(color = EnduPalette.Success, size = 14.dp)
-                }
-            }
-            Text(
-                text = "Z${preset.minZoom}–Z$effMaxZ · ~${formatTileCountCompact(estTiles)} teselas · ~${formatBytesCompact(estBytes)}",
-                color = EnduPalette.AccentBlue,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
-            )
-            if (existingEntry != null) {
-                Text(
-                    text = "Guardado hasta Z${existingEntry.second.maxZoom} · ${preset.category}",
-                    color = EnduPalette.TextMuted,
-                    fontSize = 10.sp
-                )
-            } else {
-                Text(
-                    text = preset.category,
-                    color = EnduPalette.TextMuted,
-                    fontSize = 10.sp
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(
-                onClick = { onDownload(effMaxZ) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isDownloaded) EnduPalette.SurfaceHigh else EnduPalette.Accent
-                ),
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(32.dp)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (isDownloaded) {
-                        RefreshArrowsIcon(color = EnduPalette.TextPrimary, size = 12.dp)
-                    } else {
-                        DownloadTrayIcon(
-                            color = Color.White,
-                            size = 12.dp
-                        )
-                    }
                     Text(
-                        text = if (isDownloaded) "Actualizar" else "Descargar",
-                        color = if (isDownloaded) EnduPalette.TextPrimary else Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        text = preset.name,
+                        color = EnduPalette.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (isDownloaded && !isThisDownloading) {
+                        CheckCircleIcon(color = EnduPalette.Success, size = 14.dp)
+                    }
+                }
+                Text(
+                    text = "Z${preset.minZoom}–Z$effMaxZ · ~${formatTileCountCompact(estTiles)} teselas · ~${formatBytesCompact(estBytes)}",
+                    color = EnduPalette.AccentBlue,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                if (existingEntry != null) {
+                    Text(
+                        text = "Guardado hasta Z${existingEntry.second.maxZoom} · ${preset.category}",
+                        color = EnduPalette.TextMuted,
+                        fontSize = 10.sp
+                    )
+                } else {
+                    Text(
+                        text = preset.category,
+                        color = EnduPalette.TextMuted,
+                        fontSize = 10.sp
                     )
                 }
             }
 
-            if (existingEntry != null) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(EnduPalette.Danger.copy(alpha = 0.12f))
-                        .clickable { onRemove(existingEntry.first) },
-                    contentAlignment = Alignment.Center
+            Spacer(modifier = Modifier.width(8.dp))
+
+            if (isThisDownloading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    TrashDeleteIcon(color = EnduPalette.Danger, size = 14.dp)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EnduPalette.Accent.copy(alpha = 0.18f))
+                            .border(1.dp, EnduPalette.Accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp)
+                    ) {
+                        Text(
+                            text = if (progress.total > 0) "${(pct * 100).toInt()}%" else "Preparando...",
+                            color = EnduPalette.Accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EnduPalette.Danger.copy(alpha = 0.16f))
+                            .clickable { onCancelDownload() }
+                    ) {
+                        CloseCrossIcon(color = EnduPalette.Danger, size = 12.dp)
+                    }
                 }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = { onDownload(effMaxZ) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isDownloaded) EnduPalette.SurfaceHigh else EnduPalette.Accent
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (isDownloaded) {
+                                RefreshArrowsIcon(color = EnduPalette.TextPrimary, size = 12.dp)
+                            } else {
+                                DownloadTrayIcon(
+                                    color = Color.White,
+                                    size = 12.dp
+                                )
+                            }
+                            Text(
+                                text = if (isDownloaded) "Actualizar" else "Descargar",
+                                color = if (isDownloaded) EnduPalette.TextPrimary else Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (existingEntry != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(EnduPalette.Danger.copy(alpha = 0.12f))
+                                .clickable { onRemove(existingEntry.first) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TrashDeleteIcon(color = EnduPalette.Danger, size = 14.dp)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isThisDownloading) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LinearProgressIndicator(
+                    progress = { pct },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                    color = EnduPalette.Accent,
+                    trackColor = EnduPalette.Outline
+                )
+                Text(
+                    text = if (progress.total > 0) {
+                        "Descargando · ${progress.completed} / ${progress.total} teselas (${(pct * 100).toInt()}%)"
+                    } else {
+                        "Preparando descarga de teselas..."
+                    },
+                    color = EnduPalette.Accent,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
@@ -863,89 +941,144 @@ private fun OfflineStorageSummaryCard(
 private fun OfflineDownloadedPackageRow(
     packageKey: String,
     spec: OfflinePackageSpec,
+    progress: OfflineDownloadProgress,
     onRefresh: () -> Unit,
+    onCancelDownload: () -> Unit,
     onRemove: () -> Unit
 ) {
+    val isThisDownloading = progress.isDownloading && progress.packageKey == packageKey
+    val pct = if (progress.total > 0) (progress.completed.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f) else 0f
     val estBytes = remember(packageKey) {
         val bbox = MapBoundingBox(spec.preset.minLat, spec.preset.maxLat, spec.preset.minLon, spec.preset.maxLon)
         val tiles = TileMath.countBoundingBoxTilesLong(bbox, spec.preset.minZoom, spec.maxZoom, spec.layer.maxNativeZoom)
         tiles * spec.layer.estimatedTileBytes
     }
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(EnduPalette.Surface)
-            .border(0.8.dp, EnduPalette.Success.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .border(
+                width = if (isThisDownloading) 1.5.dp else 0.8.dp,
+                color = if (isThisDownloading) EnduPalette.Accent else EnduPalette.Success.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(10.dp)
+            )
             .padding(10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                CheckCircleIcon(color = EnduPalette.Success, size = 14.dp)
-                Text(
-                    text = spec.preset.name,
-                    color = EnduPalette.TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(EnduPalette.Accent.copy(alpha = 0.18f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    CheckCircleIcon(color = EnduPalette.Success, size = 14.dp)
                     Text(
-                        text = spec.layer.shortBadge,
-                        color = EnduPalette.Accent,
-                        fontSize = 9.5.sp,
+                        text = spec.preset.name,
+                        color = EnduPalette.TextPrimary,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
-                Text(
-                    text = "Z${spec.preset.minZoom}–Z${spec.maxZoom} · ~${formatBytesCompact(estBytes)} · ${spec.preset.category}",
-                    color = EnduPalette.TextMuted,
-                    fontSize = 10.5.sp
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(EnduPalette.Accent.copy(alpha = 0.18f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = spec.layer.shortBadge,
+                            color = EnduPalette.Accent,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Z${spec.preset.minZoom}–Z${spec.maxZoom} · ~${formatBytesCompact(estBytes)} · ${spec.preset.category}",
+                        color = EnduPalette.TextMuted,
+                        fontSize = 10.5.sp
+                    )
+                }
+            }
+
+            if (isThisDownloading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EnduPalette.Accent.copy(alpha = 0.18f))
+                            .padding(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            text = if (progress.total > 0) "${(pct * 100).toInt()}%" else "...",
+                            color = EnduPalette.Accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EnduPalette.Danger.copy(alpha = 0.16f))
+                            .clickable { onCancelDownload() }
+                    ) {
+                        CloseCrossIcon(color = EnduPalette.Danger, size = 12.dp)
+                    }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EnduPalette.SurfaceHigh)
+                            .clickable { onRefresh() }
+                    ) {
+                        RefreshArrowsIcon(color = EnduPalette.Accent, size = 14.dp)
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EnduPalette.Danger.copy(alpha = 0.14f))
+                            .clickable { onRemove() }
+                    ) {
+                        TrashDeleteIcon(color = EnduPalette.Danger, size = 14.dp)
+                    }
+                }
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(EnduPalette.SurfaceHigh)
-                    .clickable { onRefresh() }
-            ) {
-                RefreshArrowsIcon(color = EnduPalette.Accent, size = 14.dp)
-            }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(EnduPalette.Danger.copy(alpha = 0.14f))
-                    .clickable { onRemove() }
-            ) {
-                TrashDeleteIcon(color = EnduPalette.Danger, size = 14.dp)
-            }
+        if (isThisDownloading) {
+            LinearProgressIndicator(
+                progress = { pct },
+                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                color = EnduPalette.Accent,
+                trackColor = EnduPalette.Outline
+            )
         }
     }
 }

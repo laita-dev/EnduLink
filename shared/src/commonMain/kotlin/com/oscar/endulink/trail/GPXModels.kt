@@ -80,7 +80,9 @@ data class GPXRoute(
     var isVisible: Boolean = true,
     var color: TrackColor = TrackColor.ORANGE,
     var isInverted: Boolean = false,
-    var notes: String = ""
+    var notes: String = "",
+    var strokeScale: Float = 1.0f,
+    var opacity: Float = 0.92f
 ) {
     @Transient
     private var _cachedPointsRef: List<GPXPoint>? = null
@@ -152,7 +154,9 @@ data class GPXRoute(
             isVisible = isVisible,
             color = color,
             isInverted = !isInverted,
-            notes = notes
+            notes = notes,
+            strokeScale = strokeScale,
+            opacity = opacity
         )
     }
 

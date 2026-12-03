@@ -50,6 +50,7 @@ fun App() {
     val layer by controller.selectedLayer.collectAsState()
     val zoom by controller.mapZoom.collectAsState()
     val center by controller.mapCenter.collectAsState()
+    val mapHeading by controller.mapHeading.collectAsState()
 
     val isNavigating by controller.isNavigating.collectAsState()
     val searchPin by controller.searchPin.collectAsState()
@@ -142,6 +143,7 @@ fun App() {
     var saveWaypointInitialName by remember { mutableStateOf("") }
     var saveWaypointInitialSymbol by remember { mutableStateOf("flag") }
     var waypointToEdit by remember { mutableStateOf<GPXWaypoint?>(null) }
+    var returnToWaypointDialogOnCancelPick by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
     var isSearchingForStop by remember { mutableStateOf(false) }
     var isPickingOnMap by remember { mutableStateOf(false) }
@@ -225,10 +227,15 @@ fun App() {
                 }
             }
             isPickingOnMap -> {
+                val shouldReturnToWaypoint = (mapPickTarget == MapPickTarget.WAYPOINT && returnToWaypointDialogOnCancelPick)
                 isPickingOnMap = false
                 isSearchingForStop = false
+                returnToWaypointDialogOnCancelPick = false
                 if (!showRouteGenerator && !showBugReportSheet) {
                     mapPickTarget = MapPickTarget.DESTINATION
+                }
+                if (shouldReturnToWaypoint) {
+                    showSaveWaypointDialog = true
                 }
             }
             showBugReportSheet -> controller.closeBugReportSheet()
@@ -345,7 +352,7 @@ fun App() {
                     isNavigating = isNavigating,
                     isRecording = isRecording,
                     recordingStats = recordingStats,
-                    heading = 0.0,
+                    heading = mapHeading,
                     searchPin = searchPin,
                     droppedPin = droppedPin,
                     intermediateWaypoints = intermediateWaypoints,
@@ -447,6 +454,19 @@ fun App() {
                             distanceKm = dist
                         )
                         when (mapPickTarget) {
+                            MapPickTarget.WAYPOINT -> {
+                                saveWaypointInitialCoord = center
+                                val addr = pickingAddress?.trim().orEmpty()
+                                if (saveWaypointInitialName.isBlank() &&
+                                    addr.isNotEmpty() &&
+                                    addr != "Ubicación en el mapa" &&
+                                    !addr.startsWith("Punto (")
+                                ) {
+                                    saveWaypointInitialName = addr
+                                }
+                                returnToWaypointDialogOnCancelPick = false
+                                showSaveWaypointDialog = true
+                            }
                             MapPickTarget.GENERATOR_ORIGIN -> controller.setGeneratorOriginPin(item)
                             MapPickTarget.GENERATOR_DESTINATION -> controller.setGeneratorDestPin(item)
                             MapPickTarget.BUG_REPORT_LOCATION -> controller.setBugReportPin(item)
@@ -478,9 +498,14 @@ fun App() {
                         mapPickTarget = MapPickTarget.DESTINATION
                     },
                     onCancelPickOnMap = {
+                        val shouldReturnToWaypoint = (mapPickTarget == MapPickTarget.WAYPOINT && returnToWaypointDialogOnCancelPick)
                         isPickingOnMap = false
                         isSearchingForStop = false
+                        returnToWaypointDialogOnCancelPick = false
                         mapPickTarget = MapPickTarget.DESTINATION
+                        if (shouldReturnToWaypoint) {
+                            showSaveWaypointDialog = true
+                        }
                     },
                     groupRoomCode = groupRoomCode,
                     groupMembers = groupMembers,
@@ -763,7 +788,7 @@ fun App() {
                         onRemovePackage = { key -> controller.tileStore.removePackage(key) },
                         onClearLayerCache = { targetLayer -> controller.tileStore.clearLayerCache(targetLayer) },
                         getCacheSizeBytes = { targetLayer -> controller.tileStore.getCacheSizeBytes(targetLayer) },
-                        onCancelDownload = { controller.tileStore.cancelDownload() },
+                        onCancelDownload = { controller.cancelOfflineDownload() },
                         onClearCache = { controller.tileStore.clearDiskCache() },
                         onClose = { showOfflineSheet = false },
                         modifier = Modifier
@@ -841,6 +866,15 @@ fun App() {
                 if (showQuickMarkerSheet) {
                     QuickWaypointSheet(
                         onAddMarker = { name, symbol -> controller.addQuickMarker(name, symbol) },
+                        onPickOnMap = {
+                            waypointToEdit = null
+                            saveWaypointInitialName = ""
+                            saveWaypointInitialSymbol = "flag"
+                            returnToWaypointDialogOnCancelPick = false
+                            isSearchingForStop = false
+                            mapPickTarget = MapPickTarget.WAYPOINT
+                            isPickingOnMap = true
+                        },
                         onOpenWaypointsManager = {
                             showQuickMarkerSheet = false
                             showWaypointsSheet = true
@@ -964,8 +998,19 @@ fun App() {
                             saveWaypointInitialName = ""
                             saveWaypointInitialSymbol = "flag"
                             waypointToEdit = null
+                            returnToWaypointDialogOnCancelPick = false
                             showWaypointsSheet = false
                             showSaveWaypointDialog = true
+                        },
+                        onPickWaypointOnMap = {
+                            waypointToEdit = null
+                            saveWaypointInitialName = ""
+                            saveWaypointInitialSymbol = "flag"
+                            returnToWaypointDialogOnCancelPick = false
+                            showWaypointsSheet = false
+                            isSearchingForStop = false
+                            mapPickTarget = MapPickTarget.WAYPOINT
+                            isPickingOnMap = true
                         },
                         onClose = { showWaypointsSheet = false },
                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -984,25 +1029,45 @@ fun App() {
                             initialName = saveWaypointInitialName,
                             initialSymbol = saveWaypointInitialSymbol,
                             coordinate = saveWaypointInitialCoord!!,
-                            onSave = { name, symbol ->
+                            riderCoord = rider.coordinate,
+                            onPickOnMap = { currentName, currentSymbol ->
+                                saveWaypointInitialName = currentName
+                                saveWaypointInitialSymbol = currentSymbol
+                                returnToWaypointDialogOnCancelPick = true
+                                showSaveWaypointDialog = false
+                                isSearchingForStop = false
+                                mapPickTarget = MapPickTarget.WAYPOINT
+                                saveWaypointInitialCoord?.let { targetCoord ->
+                                    controller.setFollowMode(MapFollowMode.FREE)
+                                    controller.setCenter(targetCoord)
+                                }
+                                isPickingOnMap = true
+                            },
+                            onSave = { name, symbol, chosenCoord ->
                                 val editWpt = waypointToEdit
                                 if (editWpt != null) {
                                     controller.updateWaypoint(
                                         id = editWpt.id,
                                         newName = name,
-                                        newSymbol = symbol
+                                        newSymbol = symbol,
+                                        newCoord = chosenCoord
                                     )
                                 } else {
                                     controller.addWaypoint(
                                         name = name,
                                         symbol = symbol,
-                                        coord = saveWaypointInitialCoord
+                                        coord = chosenCoord
                                     )
                                 }
+                                if (droppedPin != null) {
+                                    controller.clearDroppedPin()
+                                }
+                                returnToWaypointDialogOnCancelPick = false
                                 showSaveWaypointDialog = false
                                 waypointToEdit = null
                             },
                             onDismiss = {
+                                returnToWaypointDialogOnCancelPick = false
                                 showSaveWaypointDialog = false
                                 waypointToEdit = null
                             }
@@ -1018,13 +1083,15 @@ fun App() {
                     ) {
                         EditRouteDialog(
                             route = routeToEdit,
-                            onSave = { newName, newColor, newNotes, newIsVisible, toggleInvert ->
+                            onSave = { newName, newColor, newNotes, newIsVisible, toggleInvert, newStrokeScale, newOpacity ->
                                 controller.updateRouteDetails(
                                     routeId = routeToEdit.id,
                                     newName = newName,
                                     newColor = newColor,
                                     newNotes = newNotes,
-                                    newIsVisible = newIsVisible
+                                    newIsVisible = newIsVisible,
+                                    newStrokeScale = newStrokeScale,
+                                    newOpacity = newOpacity
                                 )
                                 if (toggleInvert) {
                                     controller.invertRoute(routeToEdit)
