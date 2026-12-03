@@ -17,10 +17,10 @@
       --border: #263042;
       --text: #f3f6fb;
       --muted: #9aa7bd;
-      --accent: #ff621f;
-      --accent-soft: rgba(255, 98, 31, 0.14);
-      --amber: #ffb020;
-      --amber-soft: rgba(255, 176, 32, 0.13);
+      --accent: #0ea5e9;
+      --accent-soft: rgba(14, 165, 233, 0.15);
+      --cyan: #00d4ff;
+      --cyan-soft: rgba(0, 212, 255, 0.13);
       --max-w: 1080px;
     }
 
@@ -29,8 +29,8 @@
     body {
       margin: 0;
       background:
-        radial-gradient(900px 420px at 85% -60px, rgba(255, 98, 31, 0.16), transparent 70%),
-        radial-gradient(760px 380px at 10% 10%, rgba(255, 176, 32, 0.10), transparent 65%),
+        radial-gradient(900px 420px at 85% -60px, rgba(0, 102, 255, 0.18), transparent 70%),
+        radial-gradient(760px 380px at 10% 10%, rgba(0, 212, 255, 0.12), transparent 65%),
         var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
@@ -95,7 +95,7 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .lang-btn:hover { border-color: var(--accent); color: var(--amber); }
+    .lang-btn:hover { border-color: var(--cyan); color: var(--cyan); }
 
     .container {
       max-width: var(--max-w);
@@ -145,13 +145,13 @@
     }
     .pill.accent {
       background: var(--accent-soft);
-      border-color: rgba(255, 107, 44, 0.45);
-      color: #ff9c6e;
+      border-color: rgba(14, 165, 233, 0.42);
+      color: #66e5ff;
     }
-    .pill.amber {
-      background: var(--amber-soft);
-      border-color: rgba(255, 176, 32, 0.38);
-      color: #ffc857;
+    .pill.cyan {
+      background: var(--cyan-soft);
+      border-color: rgba(0, 212, 255, 0.38);
+      color: #66e5ff;
     }
     h1 {
       font-size: clamp(30px, 4.5vw, 46px);
@@ -186,16 +186,16 @@
     }
     .btn:active { transform: translateY(1px); }
     .btn-primary {
-      background: linear-gradient(135deg, #ff961f, #f04814);
+      background: linear-gradient(135deg, #00c8ff, #0066ff);
       color: #fff;
-      box-shadow: 0 8px 24px rgba(255, 98, 31, 0.28);
+      box-shadow: 0 8px 24px rgba(0, 120, 255, 0.30);
     }
     .btn-secondary {
       background: var(--card);
       color: var(--text);
       border-color: var(--border);
     }
-    .btn-secondary:hover { border-color: var(--accent); }
+    .btn-secondary:hover { border-color: var(--cyan); }
 
     /* Hero right panel (App card + Quick Join Group) */
     .spotlight {
@@ -237,8 +237,8 @@
     .spec-v { font-size: 13.5px; font-weight: 700; color: var(--text); margin-top: 2px; }
 
     .join-box {
-      background: rgba(255, 176, 32, 0.06);
-      border: 1px solid rgba(255, 176, 32, 0.28);
+      background: rgba(0, 212, 255, 0.06);
+      border: 1px solid rgba(0, 212, 255, 0.28);
       border-radius: 12px;
       padding: 12px;
     }
@@ -246,7 +246,7 @@
       display: block;
       font-size: 12px;
       font-weight: 700;
-      color: var(--amber);
+      color: var(--cyan);
       margin-bottom: 8px;
     }
     .join-form {
@@ -267,10 +267,10 @@
       letter-spacing: 1.5px;
       text-transform: uppercase;
     }
-    .join-form input:focus { outline: none; border-color: var(--amber); }
+    .join-form input:focus { outline: none; border-color: var(--cyan); }
     .join-form button {
-      background: linear-gradient(135deg, #ffb020, #ff621f);
-      color: #140d07;
+      background: linear-gradient(135deg, #00d4ff, #0066ff);
+      color: #ffffff;
       border: 0;
       border-radius: 9px;
       padding: 9px 13px;
@@ -326,9 +326,9 @@
       border-radius: 6px;
       margin-bottom: 10px;
     }
-    .card-badge.amber {
-      color: var(--amber);
-      background: var(--amber-soft);
+    .card-badge.cyan {
+      color: var(--cyan);
+      background: var(--cyan-soft);
     }
     .card h3 {
       font-size: 16px;
@@ -378,7 +378,7 @@
       cursor: pointer;
       flex-shrink: 0;
     }
-    .copy-mini:hover { border-color: var(--accent); color: var(--amber); }
+    .copy-mini:hover { border-color: var(--cyan); color: var(--cyan); }
 
     footer {
       border-top: 1px solid var(--border);
@@ -431,7 +431,7 @@
         <div>
           <div class="pill-row">
             <span class="pill accent">Kotlin Multiplatform · Android &amp; iOS</span>
-            <span class="pill amber">EasyConn / Carbit TFT</span>
+            <span class="pill cyan">EasyConn / Carbit TFT</span>
             <span class="pill">v0.5.0 · Beta</span>
           </div>
           <h1 data-i18n="hero_title">Navegación trail y enduro por GPX directa al cuadro TFT de tu moto.</h1>
@@ -500,7 +500,7 @@
           <p data-i18n="f2_p">Calcula rutas punto a punto o bucles por distancia y rumbo con perfiles de carretera, curvas, trail, off-road y enduro, perfil de altimetría y guardado directo en Tracks.</p>
         </article>
         <article class="card">
-          <span class="card-badge amber">Offline</span>
+          <span class="card-badge cyan">Offline</span>
           <h3 data-i18n="f3_t">Mapas Topo y corredor offline</h3>
           <p data-i18n="f3_p">Capas IGN MTN25, CyclOSM, OpenTopoMap y satélite. Descarga una zona o solo el corredor del GPX para rodar sin cobertura manteniendo la fluidez del mapa.</p>
         </article>
@@ -510,7 +510,7 @@
           <p data-i18n="f4_p">Carga fluida de GPX de más de 30.000 puntos, progreso avanzado, alertas de pendiente y atardecer, modo noche gradual, avisos fuera de ruta y grabación REC con waypoints.</p>
         </article>
         <article class="card">
-          <span class="card-badge amber">Live Group</span>
+          <span class="card-badge cyan">Live Group</span>
           <h3 data-i18n="f5_t">Grupos en tiempo real y SOS</h3>
           <p data-i18n="f5_p">Visualiza a tus compañeros en el mapa y en el TFT por Internet o red local sin cobertura. Invitaciones instantáneas mediante código, QR o enlace clicable.</p>
         </article>
@@ -544,12 +544,12 @@
         </div>
 
         <div class="card">
-          <span class="card-badge amber">iOS / iPadOS · Beta</span>
+          <span class="card-badge cyan">iOS / iPadOS · Beta</span>
           <h3>TestFlight</h3>
           <p data-i18n="dl_ios_p">Requisitos: iOS / iPadOS 16.0 o superior. Únete a la beta oficial mediante TestFlight:</p>
           <ul>
             <li><span data-i18n="dl_ios_s1">1. Descarga TestFlight desde la App Store.</span></li>
-            <li><span data-i18n="dl_ios_s2">2. Únete a la beta de EnduLink:</span> <a href="https://testflight.apple.com/join/h2wHdAjP" target="_blank" rel="noopener" style="color:var(--amber);font-weight:700">testflight.apple.com/join/h2wHdAjP</a></li>
+            <li><span data-i18n="dl_ios_s2">2. Únete a la beta de EnduLink:</span> <a href="https://testflight.apple.com/join/h2wHdAjP" target="_blank" rel="noopener" style="color:var(--cyan);font-weight:700">testflight.apple.com/join/h2wHdAjP</a></li>
           </ul>
           <div style="margin-top:14px">
             <a class="btn btn-primary" href="https://testflight.apple.com/join/h2wHdAjP" target="_blank" rel="noopener" data-i18n="dl_ios_beta_btn">Abrir en TestFlight</a>
