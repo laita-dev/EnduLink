@@ -31,6 +31,7 @@ enum class ApproachTarget {
 enum class MapPickTarget {
     DESTINATION,
     STOP,
+    WAYPOINT,
     GENERATOR_ORIGIN,
     GENERATOR_DESTINATION,
     BUG_REPORT_LOCATION
@@ -779,14 +780,18 @@ class EnduController {
             _bikeState.value == BikeState.GREETED ||
             (_bikeState.value == BikeState.LISTENING && _bikeSearchRemainingSeconds.value != null)
         val inGroup = groupManager.activeRoomCode.value != null
-        val shouldKeepAlive = _isNavigating.value || _isRecording.value || isBikeOpen || inGroup
+        val isDownloadingOffline = _offlineProgress.value.isDownloading
+        val shouldKeepAlive = _isNavigating.value || _isRecording.value || isBikeOpen || inGroup || isDownloadingOffline
         val shouldHighPowerGps = _isNavigating.value || _isRecording.value ||
             _bikeState.value == BikeState.SHOWING || _bikeState.value == BikeState.GREETED ||
             (inGroup && !groupManager.config.value.batterySaverMode)
-        val highPowerKeepAlive = shouldHighPowerGps || isBikeActiveOrSearching || inGroup
+        val highPowerKeepAlive = shouldHighPowerGps || isBikeActiveOrSearching || inGroup || isDownloadingOffline
         locationProvider.setHighPowerMode(shouldHighPowerGps)
         if (shouldKeepAlive) {
-            BackgroundServiceController.startKeepAlive(highPower = highPowerKeepAlive)
+            BackgroundServiceController.startKeepAlive(
+                highPower = highPowerKeepAlive,
+                forOfflineDownload = isDownloadingOffline
+            )
         } else {
             BackgroundServiceController.stopKeepAlive()
         }
@@ -1648,7 +1653,9 @@ class EnduController {
         newName: String,
         newColor: TrackColor,
         newNotes: String,
-        newIsVisible: Boolean? = null
+        newIsVisible: Boolean? = null,
+        newStrokeScale: Float? = null,
+        newOpacity: Float? = null
     ) {
         updateStoredRoute(routeId) { existing ->
             val cleanedName = GPXParser.stripInvSuffix(newName.trim()).ifBlank { existing.name }
@@ -1656,7 +1663,9 @@ class EnduController {
                 name = cleanedName,
                 color = newColor,
                 notes = newNotes.trim(),
-                isVisible = newIsVisible ?: existing.isVisible
+                isVisible = newIsVisible ?: existing.isVisible,
+                strokeScale = (newStrokeScale ?: existing.strokeScale).coerceIn(0.65f, 1.80f),
+                opacity = (newOpacity ?: existing.opacity).coerceIn(0.35f, 1.0f)
             )
         }?.let { updated ->
             if (_selectedRouteId.value == routeId &&
@@ -1667,6 +1676,7 @@ class EnduController {
             ) {
                 stopNavigation()
             }
+            refreshStaticPreview()
         }
     }
 
@@ -1797,9 +1807,18 @@ class EnduController {
         addWaypoint(name, symbol)
     }
 
-    fun updateWaypoint(id: String, newName: String, newSymbol: String) {
+    fun updateWaypoint(id: String, newName: String, newSymbol: String, newCoord: GeoCoord? = null) {
         val updated = _quickMarkers.value.map { wpt ->
-            if (wpt.id == id) wpt.copy(name = newName, symbol = newSymbol) else wpt
+            if (wpt.id == id) {
+                wpt.copy(
+                    name = newName,
+                    symbol = newSymbol,
+                    latitude = newCoord?.latitude ?: wpt.latitude,
+                    longitude = newCoord?.longitude ?: wpt.longitude
+                )
+            } else {
+                wpt
+            }
         }
         _quickMarkers.value = updated
         WaypointStore.saveWaypoints(updated)
@@ -2692,6 +2711,22 @@ class EnduController {
 
     // --- Descarga Offline ---
 
+    private fun handleOfflineProgressUpdate(prog: OfflineDownloadProgress) {
+        val wasDownloading = _offlineProgress.value.isDownloading
+        _offlineProgress.value = prog
+        if (prog.isDownloading != wasDownloading) {
+            updateBackgroundKeepAlive()
+        }
+        val finishedOk = !prog.isDownloading && prog.total > 0 && prog.completed > 0
+        BackgroundServiceController.updateOfflineDownloadNotification(
+            label = prog.label,
+            completed = prog.completed,
+            total = prog.total,
+            isDownloading = prog.isDownloading,
+            finishedSuccessfully = finishedOk
+        )
+    }
+
     fun downloadRegion(preset: OfflineRegionPreset, layer: MapLayer, customMaxZoom: Int? = null) {
         val bbox = MapBoundingBox(preset.minLat, preset.maxLat, preset.minLon, preset.maxLon)
         val effectiveMaxZ = minOf(maxOf(customMaxZoom ?: preset.maxZoom, preset.minZoom), layer.maxNativeZoom)
@@ -2703,8 +2738,22 @@ class EnduController {
             maxZ = effectiveMaxZ,
             label = "${preset.name} Z${preset.minZoom}-Z$effectiveMaxZ (${layer.shortBadge})",
             packageKey = packageKey,
-            onProgress = { _offlineProgress.value = it }
+            onProgress = { prog -> handleOfflineProgressUpdate(prog) }
         )
+    }
+
+    fun cancelOfflineDownload() {
+        val currentLabel = _offlineProgress.value.label
+        tileStore.cancelDownload()
+        _offlineProgress.value = OfflineDownloadProgress(isDownloading = false)
+        BackgroundServiceController.updateOfflineDownloadNotification(
+            label = currentLabel,
+            completed = 0,
+            total = 0,
+            isDownloading = false,
+            finishedSuccessfully = false
+        )
+        updateBackgroundKeepAlive()
     }
 
     fun downloadRouteCorridor(route: GPXRoute) {
@@ -2718,7 +2767,7 @@ class EnduController {
             route = route,
             layer = targetLayer,
             onProgress = { prog ->
-                _offlineProgress.value = prog
+                handleOfflineProgressUpdate(prog)
                 if (!prog.isDownloading && prog.total > 0 && prog.completed > 0) {
                     _statusBannerMessage.value = "Mapa offline del track listo: ${route.name} (${prog.completed} teselas)"
                 }

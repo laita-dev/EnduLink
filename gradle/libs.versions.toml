@@ -4,8 +4,10 @@ android-compileSdk = "36"
 android-minSdk = "26"
 android-targetSdk = "36"
 androidx-activityCompose = "1.9.3"
+androidx-appcompat = "1.7.1"
 androidx-camera = "1.3.4"
 androidx-core = "1.13.1"
+androidx-fragment = "1.8.9"
 zxing-core = "3.5.3"
 play-services-location = "21.3.0"
 play-app-update = "2.1.0"
@@ -18,11 +20,13 @@ ktor = "2.3.12"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activityCompose" }
+androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "androidx-appcompat" }
 androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "androidx-camera" }
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "androidx-camera" }
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "androidx-camera" }
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "androidx-camera" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core" }
+androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "androidx-fragment" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing-core" }
 play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "play-services-location" }
 play-app-update = { module = "com.google.android.play:app-update", version.ref = "play-app-update" }

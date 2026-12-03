@@ -31,6 +31,7 @@ fun WaypointsSheet(
     onEditWaypoint: (GPXWaypoint) -> Unit,
     onDeleteWaypoint: (GPXWaypoint) -> Unit,
     onAddNewWaypoint: () -> Unit,
+    onPickWaypointOnMap: () -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -94,25 +95,44 @@ fun WaypointsSheet(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Botón Añadir
+                    // Botón Elegir en mapa
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.Accent)
-                            .clickable { onAddNewWaypoint() }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .clickable { onPickWaypointOnMap() }
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(text = "➕", fontSize = 11.sp)
+                            MapPinTargetIcon(color = EnduPalette.OnAccent, size = 12.dp)
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Nuevo",
-                                color = Color.White,
-                                fontSize = 12.sp,
+                                text = "En mapa",
+                                color = EnduPalette.OnAccent,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    // Botón Añadir en mi GPS
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EnduPalette.SurfaceHigh)
+                            .clickable { onAddNewWaypoint() }
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Mi GPS",
+                            color = EnduPalette.TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
 
                     Spacer(modifier = Modifier.width(10.dp))

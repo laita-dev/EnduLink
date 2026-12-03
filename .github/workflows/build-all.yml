@@ -126,6 +126,31 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Comprobar secreto de Google Play Console
+        id: google_play
+        if: steps.playstore_bundle.outcome == 'success' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        env:
+          GOOGLE_PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [[ -n "$GOOGLE_PLAY_JSON" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Subida automática a Google Play habilitada para ${GITHUB_REF_NAME}"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Subida automática a Google Play omitida (falta secreto GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)."
+          fi
+
+      - name: Subir AAB a Google Play Console (Borrador Producción)
+        if: steps.google_play.outputs.enabled == 'true'
+        continue-on-error: true
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.laitadev.endulink
+          releaseFiles: EnduLink-PlayStore.aab
+          track: production
+          status: draft
+
       - name: Cancelar el resto de jobs si falla
         if: failure()
         uses: andymckay/cancel-action@0.4

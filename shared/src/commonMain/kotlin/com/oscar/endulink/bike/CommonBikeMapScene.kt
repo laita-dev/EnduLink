@@ -85,6 +85,14 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         strokeJoin = StrokeJoin.Round
         isAntiAlias = true
     }
+    private val routeHaloPaint = Paint().apply {
+        color = Color(14, 17, 23)
+        style = PaintingStyle.Stroke
+        strokeWidth = 14f
+        strokeCap = StrokeCap.Round
+        strokeJoin = StrokeJoin.Round
+        isAntiAlias = true
+    }
     private val routePaint = Paint().apply {
         color = Color(10, 132, 255)
         style = PaintingStyle.Stroke
@@ -556,6 +564,13 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         val worldN = (1 shl zoom).toDouble()
 
         if (activeRoute != null && activeRoute.isVisible && activeRoute.points.size >= 2) {
+            val routeCustomScale = activeRoute.strokeScale.coerceIn(0.65f, 1.80f)
+            val routeAlpha = activeRoute.opacity.coerceIn(0.45f, 1.0f)
+            routeHaloPaint.color = Color(14, 17, 23).copy(alpha = (0.88f * routeAlpha).coerceIn(0.40f, 0.95f))
+            routeHaloPaint.strokeWidth = 14f * scale * strokeScale * routeCustomScale
+            routePaint.color = Color(activeRoute.color.rgbHex).copy(alpha = routeAlpha)
+            routePaint.strokeWidth = 10f * scale * strokeScale * routeCustomScale
+
             val nx = activeRoute.normMercatorX
             val ny = activeRoute.normMercatorY
             if (nx.size >= 2 && ny.size == nx.size) {
@@ -572,6 +587,7 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
                     arrowLenPx = 8.5f * scale,
                     maxArrowRange = maxArrowRange
                 )
+                canvas.drawPath(routePath, routeHaloPaint)
                 canvas.drawPath(routePath, routePaint)
                 if (showArrows && hasChevrons) drawBatchedChevrons(canvas, scale)
             }

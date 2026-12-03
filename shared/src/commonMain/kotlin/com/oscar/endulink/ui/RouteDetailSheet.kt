@@ -1,5 +1,6 @@
 package com.oscar.endulink.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,7 +16,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -486,7 +492,7 @@ private fun TrackColorPickerRow(
 @Composable
 fun EditRouteDialog(
     route: GPXRoute,
-    onSave: (name: String, color: TrackColor, notes: String, isVisible: Boolean, toggleInvert: Boolean) -> Unit,
+    onSave: (name: String, color: TrackColor, notes: String, isVisible: Boolean, toggleInvert: Boolean, strokeScale: Float, opacity: Float) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name by remember(route.id) { mutableStateOf(route.name) }
@@ -494,8 +500,11 @@ fun EditRouteDialog(
     var notes by remember(route.id) { mutableStateOf(route.notes) }
     var isVisible by remember(route.id) { mutableStateOf(route.isVisible) }
     var toggleInvert by remember(route.id) { mutableStateOf(false) }
+    var strokeScale by remember(route.id) { mutableFloatStateOf(route.strokeScale.coerceIn(0.65f, 1.80f)) }
+    var opacity by remember(route.id) { mutableFloatStateOf(route.opacity.coerceIn(0.35f, 1.0f)) }
 
     val effectiveInverted = if (toggleInvert) !route.isInverted else route.isInverted
+    val previewColor = Color(selectedColor.rgbHex)
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -558,6 +567,138 @@ fun EditRouteDialog(
                 TrackColorPickerRow(
                     selected = selectedColor,
                     onSelect = { selectedColor = it }
+                )
+            }
+
+            // Vista previa en vivo del estilo del track (grosor + viveza/opacidad + halo)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1A222D))
+                    .border(1.dp, EnduPalette.Outline.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val path = Path().apply {
+                        moveTo(w * 0.08f, h * 0.68f)
+                        cubicTo(w * 0.30f, h * 0.16f, w * 0.52f, h * 0.84f, w * 0.92f, h * 0.34f)
+                    }
+                    val alpha = opacity.coerceIn(0.35f, 1.0f)
+                    val sScale = strokeScale.coerceIn(0.65f, 1.80f)
+                    drawPath(
+                        path = path,
+                        color = Color(0xFF0E1117).copy(alpha = (0.94f * alpha).coerceIn(0.40f, 0.98f)),
+                        style = Stroke(width = (7.6f * sScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    drawPath(
+                        path = path,
+                        color = previewColor.copy(alpha = alpha),
+                        style = Stroke(width = (4.8f * sScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+            }
+
+            // Grosor del track (presets + ajuste continuo)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "GROSOR DEL TRACK",
+                        color = EnduPalette.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${((strokeScale * 100f).roundToInt())}%",
+                        color = EnduPalette.TextSecondary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                val strokePresets = listOf(
+                    "Fino" to 0.75f,
+                    "Normal" to 1.0f,
+                    "Grueso" to 1.35f,
+                    "Extra" to 1.70f
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    strokePresets.forEach { (label, presetVal) ->
+                        val active = kotlin.math.abs(strokeScale - presetVal) < 0.08f
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) EnduPalette.Accent.copy(alpha = 0.22f) else EnduPalette.SurfaceHigh)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (active) EnduPalette.Accent else EnduPalette.Outline.copy(alpha = 0.5f),
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .clickable { strokeScale = presetVal }
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) EnduPalette.Accent else EnduPalette.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+                Slider(
+                    value = strokeScale,
+                    onValueChange = { strokeScale = it },
+                    valueRange = 0.65f..1.80f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = EnduPalette.Accent,
+                        activeTrackColor = EnduPalette.Accent,
+                        inactiveTrackColor = EnduPalette.SurfaceHigh
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(26.dp)
+                )
+            }
+
+            // Viveza / Opacidad del track
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "VIVEZA / OPACIDAD",
+                        color = EnduPalette.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${(opacity * 100f).roundToInt()}%",
+                        color = EnduPalette.TextSecondary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Slider(
+                    value = opacity,
+                    onValueChange = { opacity = it },
+                    valueRange = 0.35f..1.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = previewColor,
+                        activeTrackColor = previewColor,
+                        inactiveTrackColor = EnduPalette.SurfaceHigh
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(26.dp)
                 )
             }
 
@@ -626,7 +767,9 @@ fun EditRouteDialog(
                             selectedColor,
                             notes,
                             isVisible,
-                            toggleInvert
+                            toggleInvert,
+                            strokeScale,
+                            opacity
                         )
                     },
                     enabled = name.isNotBlank(),

@@ -128,6 +128,9 @@ fun InteractiveMap(
         launch {
             controller.followMode.collect { wakeSignal.trySend(Unit) }
         }
+        launch {
+            controller.riderTelemetry.collect { wakeSignal.trySend(Unit) }
+        }
 
         for (signal in wakeSignal) {
             var lastFrameNanos = 0L
@@ -449,7 +452,8 @@ fun InteractiveMap(
                         geoToScreen = ::geoToScreen,
                         isSecondary = true,
                         showArrows = showTrackArrows,
-                        strokeScale = trackStrokeScale
+                        strokeScale = trackStrokeScale * sec.strokeScale.coerceIn(0.65f, 1.80f),
+                        routeOpacity = sec.opacity.coerceIn(0.35f, 1.0f)
                     )
                 }
             }
@@ -475,7 +479,8 @@ fun InteractiveMap(
                     geoToScreen = ::geoToScreen,
                     isSecondary = false,
                     showArrows = false,
-                    drawEndpoints = false
+                    drawEndpoints = false,
+                    routeOpacity = 1.0f
                 )
             }
 
@@ -500,7 +505,8 @@ fun InteractiveMap(
                             chevronPath = chevronDrawPath,
                             baseColor = Color(0xFF6A, 0x82, 0x9B),
                             geoToScreen = ::geoToScreen,
-                            isSecondary = true
+                            isSecondary = true,
+                            routeOpacity = 0.65f
                         )
                     }
                 }
@@ -529,6 +535,7 @@ fun InteractiveMap(
                     baseColor = EnduPalette.AccentBlue,
                     geoToScreen = ::geoToScreen,
                     isSecondary = false,
+                    routeOpacity = 1.0f,
                     drawStartEndpoint = !isTrimmed
                 )
             }
@@ -556,6 +563,7 @@ fun InteractiveMap(
                     baseColor = Color.Cyan,
                     geoToScreen = ::geoToScreen,
                     isSecondary = false,
+                    routeOpacity = 1.0f,
                     drawStartEndpoint = !isTrimmed
                 )
             }
@@ -581,7 +589,8 @@ fun InteractiveMap(
                     geoToScreen = ::geoToScreen,
                     isSecondary = false,
                     showArrows = showTrackArrows,
-                    strokeScale = trackStrokeScale
+                    strokeScale = trackStrokeScale * activeRoute.strokeScale.coerceIn(0.65f, 1.80f),
+                    routeOpacity = activeRoute.opacity.coerceIn(0.35f, 1.0f)
                 )
             }
 
@@ -867,6 +876,7 @@ private fun DrawScope.drawRoutePolyline(
     showArrows: Boolean = !isSecondary,
     drawEndpoints: Boolean = !isSecondary,
     strokeScale: Float = 1.0f,
+    routeOpacity: Float = 0.92f,
     drawStartEndpoint: Boolean = drawEndpoints
 ) {
     val hasNorm = normX != null && normY != null && normX.size == coords.size && normY.size == coords.size
@@ -876,11 +886,16 @@ private fun DrawScope.drawRoutePolyline(
     routePath.reset()
     chevronPath.reset()
 
+    val effectiveAlpha = routeOpacity.coerceIn(0.35f, 1.0f)
     val spacingPx = if (isSecondary) 128.dp.toPx() else 88.dp.toPx()
     val arrowSizePx = if (isSecondary) 6.dp.toPx() else 7.5.dp.toPx()
     val arrowStrokePx = if (isSecondary) 1.8.dp.toPx() else 2.2.dp.toPx()
-    val haloColor = if (isSecondary) Color(0xCC0E1117) else Color(0xFF0E, 0x11, 0x17)
-    val arrowColor = if (isSecondary) Color.White.copy(alpha = 0.85f) else Color.White
+    val haloColor = if (isSecondary) {
+        Color(0xFF0E, 0x11, 0x17).copy(alpha = (0.82f * effectiveAlpha).coerceIn(0.28f, 0.88f))
+    } else {
+        Color(0xFF0E, 0x11, 0x17).copy(alpha = (0.94f * effectiveAlpha).coerceIn(0.40f, 0.98f))
+    }
+    val arrowColor = if (isSecondary) Color.White.copy(alpha = (0.90f * effectiveAlpha).coerceIn(0.45f, 0.95f)) else Color.White
 
     fun pointX(i: Int): Float = if (hasNorm) {
         screenCenter.x + ((normX!![i].toDouble() * worldN - centerFracX) * tileSizePx).toFloat()
@@ -967,8 +982,13 @@ private fun DrawScope.drawRoutePolyline(
     if (isSecondary) {
         drawPath(
             path = routePath,
-            color = baseColor.copy(alpha = 0.55f),
-            style = Stroke(width = (3.5f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            color = haloColor,
+            style = Stroke(width = (6.2f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawPath(
+            path = routePath,
+            color = baseColor.copy(alpha = effectiveAlpha),
+            style = Stroke(width = (4.0f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         if (hasChevrons) {
             drawPath(
@@ -987,12 +1007,12 @@ private fun DrawScope.drawRoutePolyline(
         drawPath(
             path = routePath,
             color = haloColor,
-            style = Stroke(width = (7f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = (7.6f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         drawPath(
             path = routePath,
-            color = baseColor,
-            style = Stroke(width = (4.5f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            color = baseColor.copy(alpha = effectiveAlpha),
+            style = Stroke(width = (4.8f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         if (hasChevrons) {
             drawPath(

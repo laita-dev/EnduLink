@@ -1292,6 +1292,10 @@ final class TftNotificationBridgeDelegate: NSObject, UNUserNotificationCenterDel
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        if notification.request.identifier == "endulink_offline_download_status" {
+            completionHandler([.list])
+            return
+        }
         forwardNotificationContent(notification.request.content)
         completionHandler([.banner, .sound])
     }
@@ -1301,6 +1305,10 @@ final class TftNotificationBridgeDelegate: NSObject, UNUserNotificationCenterDel
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        if response.notification.request.identifier == "endulink_offline_download_status" {
+            completionHandler()
+            return
+        }
         forwardNotificationContent(response.notification.request.content)
         completionHandler()
     }

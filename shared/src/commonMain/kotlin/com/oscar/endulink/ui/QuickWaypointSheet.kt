@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun QuickWaypointSheet(
     onAddMarker: (name: String, symbol: String) -> Unit,
+    onPickOnMap: () -> Unit = {},
     onOpenWaypointsManager: () -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -138,6 +139,32 @@ fun QuickWaypointSheet(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+
+            Button(
+                onClick = {
+                    onClose()
+                    onPickOnMap()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.SurfaceHigh),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    MapPinTargetIcon(color = EnduPalette.Accent, size = 15.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Elegir ubicación en el mapa",
+                        color = EnduPalette.Accent,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             OutlinedButton(
                 onClick = {
