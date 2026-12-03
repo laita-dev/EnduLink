@@ -17,10 +17,10 @@
       --border: #263042;
       --text: #f3f6fb;
       --muted: #9aa7bd;
-      --accent: #ff6b2c;
-      --accent-soft: rgba(255, 107, 44, 0.14);
-      --cyan: #00d4ff;
-      --cyan-soft: rgba(0, 212, 255, 0.12);
+      --accent: #ff621f;
+      --accent-soft: rgba(255, 98, 31, 0.14);
+      --amber: #ffb020;
+      --amber-soft: rgba(255, 176, 32, 0.13);
       --max-w: 1080px;
     }
 
@@ -29,8 +29,8 @@
     body {
       margin: 0;
       background:
-        radial-gradient(900px 420px at 85% -60px, rgba(255, 107, 44, 0.14), transparent 70%),
-        radial-gradient(760px 380px at 10% 10%, rgba(0, 212, 255, 0.10), transparent 65%),
+        radial-gradient(900px 420px at 85% -60px, rgba(255, 98, 31, 0.16), transparent 70%),
+        radial-gradient(760px 380px at 10% 10%, rgba(255, 176, 32, 0.10), transparent 65%),
         var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
@@ -95,7 +95,7 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .lang-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+    .lang-btn:hover { border-color: var(--accent); color: var(--amber); }
 
     .container {
       max-width: var(--max-w);
@@ -148,10 +148,10 @@
       border-color: rgba(255, 107, 44, 0.45);
       color: #ff9c6e;
     }
-    .pill.cyan {
-      background: var(--cyan-soft);
-      border-color: rgba(0, 212, 255, 0.35);
-      color: #66e5ff;
+    .pill.amber {
+      background: var(--amber-soft);
+      border-color: rgba(255, 176, 32, 0.38);
+      color: #ffc857;
     }
     h1 {
       font-size: clamp(30px, 4.5vw, 46px);
@@ -186,16 +186,16 @@
     }
     .btn:active { transform: translateY(1px); }
     .btn-primary {
-      background: linear-gradient(135deg, #ff7a33, #f05319);
+      background: linear-gradient(135deg, #ff961f, #f04814);
       color: #fff;
-      box-shadow: 0 8px 24px rgba(255, 107, 44, 0.25);
+      box-shadow: 0 8px 24px rgba(255, 98, 31, 0.28);
     }
     .btn-secondary {
       background: var(--card);
       color: var(--text);
       border-color: var(--border);
     }
-    .btn-secondary:hover { border-color: var(--cyan); }
+    .btn-secondary:hover { border-color: var(--accent); }
 
     /* Hero right panel (App card + Quick Join Group) */
     .spotlight {
@@ -237,8 +237,8 @@
     .spec-v { font-size: 13.5px; font-weight: 700; color: var(--text); margin-top: 2px; }
 
     .join-box {
-      background: rgba(0, 212, 255, 0.06);
-      border: 1px solid rgba(0, 212, 255, 0.25);
+      background: rgba(255, 176, 32, 0.06);
+      border: 1px solid rgba(255, 176, 32, 0.28);
       border-radius: 12px;
       padding: 12px;
     }
@@ -246,7 +246,7 @@
       display: block;
       font-size: 12px;
       font-weight: 700;
-      color: var(--cyan);
+      color: var(--amber);
       margin-bottom: 8px;
     }
     .join-form {
@@ -267,10 +267,10 @@
       letter-spacing: 1.5px;
       text-transform: uppercase;
     }
-    .join-form input:focus { outline: none; border-color: var(--cyan); }
+    .join-form input:focus { outline: none; border-color: var(--amber); }
     .join-form button {
-      background: var(--cyan);
-      color: #071018;
+      background: linear-gradient(135deg, #ffb020, #ff621f);
+      color: #140d07;
       border: 0;
       border-radius: 9px;
       padding: 9px 13px;
@@ -326,9 +326,9 @@
       border-radius: 6px;
       margin-bottom: 10px;
     }
-    .card-badge.cyan {
-      color: var(--cyan);
-      background: var(--cyan-soft);
+    .card-badge.amber {
+      color: var(--amber);
+      background: var(--amber-soft);
     }
     .card h3 {
       font-size: 16px;
@@ -378,7 +378,7 @@
       cursor: pointer;
       flex-shrink: 0;
     }
-    .copy-mini:hover { border-color: var(--cyan); color: var(--cyan); }
+    .copy-mini:hover { border-color: var(--accent); color: var(--amber); }
 
     footer {
       border-top: 1px solid var(--border);
@@ -431,15 +431,15 @@
         <div>
           <div class="pill-row">
             <span class="pill accent">Kotlin Multiplatform · Android &amp; iOS</span>
-            <span class="pill cyan">EasyConn / Carbit TFT</span>
-            <span class="pill">v0.5.0</span>
+            <span class="pill amber">EasyConn / Carbit TFT</span>
+            <span class="pill">v0.5.0 · Beta</span>
           </div>
           <h1 data-i18n="hero_title">Navegación trail y enduro por GPX directa al cuadro TFT de tu moto.</h1>
           <p class="hero-sub" data-i18n="hero_sub">
             Lleva tus tracks GPX, rutas circulares estilo DMD2, mapas topo offline y grupo en vivo en la pantalla de tu moto mientras el teléfono va protegido en el bolsillo, sin perder tus datos móviles 4G/5G.
           </p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="https://github.com/laita-dev/EnduLink/releases/latest" target="_blank" rel="noopener" data-i18n="cta_releases">Descargar última versión</a>
+            <a class="btn btn-primary" href="#descargas" data-i18n="cta_releases">Unirse a la Beta / Descargar</a>
             <a class="btn btn-secondary" href="https://github.com/laita-dev/EnduLink" target="_blank" rel="noopener" data-i18n="cta_github">Ver proyecto en GitHub</a>
           </div>
         </div>
@@ -456,11 +456,11 @@
           <div class="specs">
             <div class="spec-box">
               <div class="spec-k">Android</div>
-              <div class="spec-v" data-i18n="spec_android">8.0+ · APK / Play Store</div>
+              <div class="spec-v" data-i18n="spec_android">8.0+ · Google Play Beta</div>
             </div>
             <div class="spec-box">
               <div class="spec-k">iOS / iPadOS</div>
-              <div class="spec-v" data-i18n="spec_ios">16.0+ · SideStore / App Store</div>
+              <div class="spec-v" data-i18n="spec_ios">16.0+ · TestFlight Beta</div>
             </div>
             <div class="spec-box">
               <div class="spec-k" data-i18n="spec_tft_k">Cuadros TFT</div>
@@ -500,7 +500,7 @@
           <p data-i18n="f2_p">Calcula rutas punto a punto o bucles por distancia y rumbo con perfiles de carretera, curvas, trail, off-road y enduro, perfil de altimetría y guardado directo en Tracks.</p>
         </article>
         <article class="card">
-          <span class="card-badge cyan">Offline</span>
+          <span class="card-badge amber">Offline</span>
           <h3 data-i18n="f3_t">Mapas Topo y corredor offline</h3>
           <p data-i18n="f3_p">Capas IGN MTN25, CyclOSM, OpenTopoMap y satélite. Descarga una zona o solo el corredor del GPX para rodar sin cobertura manteniendo la fluidez del mapa.</p>
         </article>
@@ -510,7 +510,7 @@
           <p data-i18n="f4_p">Carga fluida de GPX de más de 30.000 puntos, progreso avanzado, alertas de pendiente y atardecer, modo noche gradual, avisos fuera de ruta y grabación REC con waypoints.</p>
         </article>
         <article class="card">
-          <span class="card-badge cyan">Live Group</span>
+          <span class="card-badge amber">Live Group</span>
           <h3 data-i18n="f5_t">Grupos en tiempo real y SOS</h3>
           <p data-i18n="f5_p">Visualiza a tus compañeros en el mapa y en el TFT por Internet o red local sin cobertura. Invitaciones instantáneas mediante código, QR o enlace clicable.</p>
         </article>
@@ -524,30 +524,35 @@
 
     <section id="descargas">
       <div class="sec-head">
-        <h2 data-i18n="dl_title">Instalación y canales oficiales</h2>
-        <p data-i18n="dl_sub">Descarga las builds compiladas directamente desde GitHub Releases o mediante tu tienda habitual en cuanto estén publicadas.</p>
+        <h2 data-i18n="dl_title">Fase Beta abierta</h2>
+        <p data-i18n="dl_sub">Ya puedes probar EnduLink en fase beta oficial desde Google Play y TestFlight siguiendo estos pasos.</p>
       </div>
       <div class="grid-2">
         <div class="card">
-          <span class="card-badge">Android</span>
-          <h3>EnduLink APK · Play Store</h3>
-          <p data-i18n="dl_and_p">Descarga androidApp-release.apk desde GitHub Releases (con actualizador integrado en Ajustes) o mediante Google Play Store cuando esté disponible.</p>
+          <span class="card-badge">Android · Beta</span>
+          <h3>Google Play Beta</h3>
+          <p data-i18n="dl_and_p">Requisitos: Android 8.0 o superior. Sigue estos pasos para unirte a la beta oficial en Google Play:</p>
           <ul>
-            <li><strong data-i18n="req_lbl">Requisitos:</strong> Android 8.0 o superior.</li>
-            <li data-i18n="dl_and_li">Publicación en Google Play Store en preparación.</li>
+            <li><span data-i18n="dl_and_s1">1. Únete al grupo de testers:</span> <a href="https://groups.google.com/g/endulink-testers" target="_blank" rel="noopener" style="color:var(--accent);font-weight:700">endulink-testers</a></li>
+            <li><span data-i18n="dl_and_s2">2. Activa tu acceso a la beta:</span> <a href="https://play.google.com/apps/testing/com.laitadev.endulink" target="_blank" rel="noopener" style="color:var(--accent);font-weight:700" data-i18n="dl_and_optin">Activar acceso tester</a></li>
+            <li><span data-i18n="dl_and_s3">3. Descarga la app desde esa misma página o en</span> <a href="https://play.google.com/store/apps/details?id=com.laitadev.endulink" target="_blank" rel="noopener" style="color:var(--accent);font-weight:700">Google Play Store</a>.</li>
           </ul>
-          <div style="margin-top:14px">
-            <a class="btn btn-secondary" href="https://github.com/laita-dev/EnduLink/releases/latest" target="_blank" rel="noopener" data-i18n="dl_btn">Ir a GitHub Releases</a>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px">
+            <a class="btn btn-primary" href="https://play.google.com/apps/testing/com.laitadev.endulink" target="_blank" rel="noopener" data-i18n="dl_and_beta_btn">Unirse a la Beta</a>
+            <a class="btn btn-secondary" href="https://play.google.com/store/apps/details?id=com.laitadev.endulink" target="_blank" rel="noopener">Google Play</a>
           </div>
         </div>
 
         <div class="card">
-          <span class="card-badge cyan">iOS / iPadOS</span>
-          <h3>SideStore · Sideloadly · App Store</h3>
-          <p data-i18n="dl_ios_p">Disponible como EnduLink-unsigned.ipa para SideStore/AltStore o Sideloadly en iOS 16.0+. Distribución oficial en App Store en curso.</p>
-          <div class="mono-box">
-            <span id="sidestore-url">https://raw.githubusercontent.com/laita-dev/EnduLink/main/sidestore-source.json</span>
-            <button id="copy-sidestore" class="copy-mini" type="button" data-i18n="copy_btn">Copiar</button>
+          <span class="card-badge amber">iOS / iPadOS · Beta</span>
+          <h3>TestFlight</h3>
+          <p data-i18n="dl_ios_p">Requisitos: iOS / iPadOS 16.0 o superior. Únete a la beta oficial mediante TestFlight:</p>
+          <ul>
+            <li><span data-i18n="dl_ios_s1">1. Descarga TestFlight desde la App Store.</span></li>
+            <li><span data-i18n="dl_ios_s2">2. Únete a la beta de EnduLink:</span> <a href="https://testflight.apple.com/join/h2wHdAjP" target="_blank" rel="noopener" style="color:var(--amber);font-weight:700">testflight.apple.com/join/h2wHdAjP</a></li>
+          </ul>
+          <div style="margin-top:14px">
+            <a class="btn btn-primary" href="https://testflight.apple.com/join/h2wHdAjP" target="_blank" rel="noopener" data-i18n="dl_ios_beta_btn">Abrir en TestFlight</a>
           </div>
         </div>
       </div>
@@ -587,8 +592,8 @@
       <span>© 2026 Oscar Laita · EnduLink</span>
       <div class="footer-links">
         <a href="./group/" data-i18n="foot_group">Entrar a Grupo</a>
+        <a href="#descargas" data-i18n="foot_beta">Fase Beta</a>
         <a href="https://github.com/laita-dev/EnduLink" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/laita-dev/EnduLink/releases" target="_blank" rel="noopener">Releases</a>
         <a href="mailto:laitaodev@gmail.com">laitaodev@gmail.com</a>
       </div>
     </div>
@@ -604,29 +609,17 @@
         window.location.href = clean ? "./group/?c=" + encodeURIComponent(clean) : "./group/";
       });
 
-      var copyBtn = document.getElementById("copy-sidestore");
-      var sideUrl = document.getElementById("sidestore-url").textContent.trim();
-      copyBtn.addEventListener("click", function () {
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(sideUrl);
-          copyBtn.textContent = currentLang === "en" ? "Copied" : "Copiado";
-          setTimeout(function () {
-            copyBtn.textContent = currentLang === "en" ? "Copy" : "Copiar";
-          }, 1600);
-        }
-      });
-
       var en = {
         nav_features: "Features",
         nav_downloads: "Downloads",
         nav_support: "Privacy & Support",
         hero_title: "GPX trail & enduro navigation streamed straight to your bike TFT dash.",
         hero_sub: "Project GPX tracks, DMD2-style round-trip loops, offline topo maps and live riding groups onto your motorcycle display while keeping your phone safe in your pocket and mobile data active.",
-        cta_releases: "Download latest release",
+        cta_releases: "Join Beta / Download",
         cta_github: "View on GitHub",
         app_meta: "Oscar Laita · com.laitadev.endulink",
-        spec_android: "8.0+ · APK / Play Store",
-        spec_ios: "16.0+ · SideStore / App Store",
+        spec_android: "8.0+ · Google Play Beta",
+        spec_ios: "16.0+ · TestFlight Beta",
         spec_tft_k: "TFT Dashes",
         spec_offline_k: "Off-grid ready",
         spec_offline_v: "100% offline maps & GPX",
@@ -646,14 +639,18 @@
         f5_p: "See riding buddies on your map and TFT dash over cellular or local LAN without coverage, with QR, code and shareable link invites.",
         f6_t: "Modular HUD & Bug Reporter",
         f6_p: "Customize which HUD controls sit on each edge, pick your accent color, navigate tabbed settings and send diagnostics-assisted bug reports from the app.",
-        dl_title: "Installation & Official Channels",
-        dl_sub: "Get compiled builds from GitHub Releases or via store channels as they roll out.",
-        dl_and_p: "Download androidApp-release.apk from GitHub Releases (with built-in updater in Settings) or via Google Play Store once live.",
-        req_lbl: "Requirements:",
-        dl_and_li: "Google Play Store release in preparation.",
-        dl_btn: "Open GitHub Releases",
-        dl_ios_p: "Available as EnduLink-unsigned.ipa for SideStore/AltStore or Sideloadly on iOS 16.0+. App Store distribution in progress.",
-        copy_btn: "Copy",
+        dl_title: "Open Beta",
+        dl_sub: "You can now try EnduLink in official open beta on Google Play and TestFlight by following these steps.",
+        dl_and_p: "Requirements: Android 8.0 or higher. Follow these steps to join the official Google Play beta:",
+        dl_and_s1: "1. Join the testers group:",
+        dl_and_s2: "2. Opt in to the beta:",
+        dl_and_optin: "Enable tester access",
+        dl_and_s3: "3. Download the app from that page or on",
+        dl_and_beta_btn: "Join Play Beta",
+        dl_ios_p: "Requirements: iOS / iPadOS 16.0 or higher. Join the official beta via TestFlight:",
+        dl_ios_s1: "1. Download TestFlight from the App Store.",
+        dl_ios_s2: "2. Join the EnduLink beta:",
+        dl_ios_beta_btn: "Open in TestFlight",
         priv_title: "Privacy & Support",
         priv_sub: "Clear summary of app permissions, data handling and developer contact.",
         priv_data_t: "Permissions & Data",
@@ -664,7 +661,8 @@
         sup_t: "Support",
         sup_p: "Found a bug, want a new routing profile or need help pairing a TFT display?",
         sup_inapp: "Built-in reporter button in the HUD and Settings → Support & Reports.",
-        foot_group: "Join Live Group"
+        foot_group: "Join Live Group",
+        foot_beta: "Open Beta"
       };
 
       var es = {};
