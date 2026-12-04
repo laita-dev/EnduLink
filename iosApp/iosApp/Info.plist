@@ -30,9 +30,9 @@
         </dict>
     </array>
     <key>CFBundleShortVersionString</key>
-    <string>0.5.1</string>
+    <string>0.5.3</string>
     <key>CFBundleVersion</key>
-    <string>501</string>
+    <string>503</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>LSApplicationCategoryType</key>
