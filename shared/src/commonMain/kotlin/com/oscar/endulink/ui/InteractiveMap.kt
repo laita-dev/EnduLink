@@ -74,6 +74,7 @@ fun InteractiveMap(
 ) {
     // Escuchar revisiones de teselas descargadas para repintado reactivo inmediato
     val tileRevision by controller.tileRevision.collectAsState()
+    val isNavigating by controller.isNavigating.collectAsState()
     val searchPin by controller.searchPin.collectAsState()
     val droppedPin by controller.droppedPin.collectAsState()
     val intermediateWaypoints by controller.intermediateWaypoints.collectAsState()
@@ -484,8 +485,8 @@ fun InteractiveMap(
                 )
             }
 
-            // 4. Rutas alternativas por carretera OSRM (en gris/azul tenue si hay varias)
-            if (roadOptions.size > 1) {
+            // 4. Rutas alternativas por carretera OSRM (en gris/azul tenue si hay varias, solo antes de iniciar ruta)
+            if (!isNavigating && roadOptions.size > 1) {
                 roadOptions.forEachIndexed { idx, opt ->
                     if (idx != selectedOptionIdx) {
                         drawRoutePolyline(

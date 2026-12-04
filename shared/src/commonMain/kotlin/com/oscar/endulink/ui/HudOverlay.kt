@@ -127,7 +127,7 @@ fun HudOverlay(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         val isTablet = maxWidth >= 600.dp
         val isCompactHeight = maxHeight < 500.dp
@@ -137,7 +137,7 @@ fun HudOverlay(
         val overlayMaxWidth = if (isTablet) 680.dp else Dp.Unspecified
         val sideBtnSize = if (isTablet) 44.dp else 38.dp
         val zoomBtnHeight = if (isTablet) 38.dp else 34.dp
-        val sideBtnSpacing = if (isCompactHeight) 5.dp else 8.dp
+        val sideBtnSpacing = if (isCompactHeight) 4.dp else 8.dp
         val sideBottomPadding = when {
             isCompactHeight -> 0.dp
             isTablet -> 20.dp
@@ -376,13 +376,13 @@ private fun HudTopSection(
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.Surface.copy(alpha = 0.96f))
                         .border(1.dp, EnduPalette.Accent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     MapPinTargetIcon(color = EnduPalette.Accent, size = 16.dp)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Mueve el mapa para situar el punto",
+                        text = "Mueve el mapa para situarlo",
                         color = EnduPalette.TextPrimary,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -403,7 +403,7 @@ private fun HudTopSection(
                             .height(38.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(EnduPalette.Surface.copy(alpha = 0.94f))
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
@@ -413,7 +413,7 @@ private fun HudTopSection(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SearchLensIcon(color = EnduPalette.TextSecondary, size = 15.dp)
-                            Spacer(modifier = Modifier.width(7.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = searchPin?.title ?: "Buscar pueblo, dirección...",
                                 color = if (searchPin != null) EnduPalette.TextPrimary else EnduPalette.TextMuted,
@@ -553,7 +553,7 @@ private fun HudTopSection(
                     if (isNavigating) {
                         val step = activeRoad?.currentInstruction(rider.coordinate)
                         if (!step.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "↳ $step",
                                 color = EnduPalette.Accent,
@@ -629,10 +629,10 @@ private fun HudTopSection(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "REC EN VIVO",
+                            text = "REC",
                             color = EnduPalette.Danger,
                             fontSize = (11f * cardFontScale).sp,
-                            fontWeight = FontWeight.Black
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     Text(
@@ -652,7 +652,7 @@ private fun HudTopSection(
                         .clip(RoundedCornerShape(8.dp))
                         .background(EnduPalette.Surface)
                         .border(1.dp, EnduPalette.Outline, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -686,25 +686,25 @@ private fun HudTopSection(
                         .clip(RoundedCornerShape(9.dp))
                         .background(Color(0xFF3E220D).copy(alpha = 0.96f))
                         .border(1.5.dp, EnduPalette.Warning, RoundedCornerShape(9.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             WarningTriangleIcon(color = EnduPalette.Warning, size = 13.dp)
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "TE HAS SALIDO DEL TRACK GPX",
+                                text = "Fuera del track GPX",
                                 color = EnduPalette.Warning,
                                 fontSize = (11.5f * cardFontScale).sp,
-                                fontWeight = FontWeight.Black,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         Text(
-                            text = "A $offDist · Línea recta rumbo $cardinal al punto más cercano",
+                            text = "A $offDist · Rumbo $cardinal",
                             color = Color.White,
                             fontSize = (10.5f * cardFontScale).sp,
                             maxLines = 2,
@@ -712,7 +712,7 @@ private fun HudTopSection(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -727,7 +727,7 @@ private fun HudTopSection(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(EnduPalette.SurfaceHigh)
                                 .clickable { onDisableGpxOffTrackWarning() }
-                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text("Silenciar", color = EnduPalette.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
@@ -754,7 +754,7 @@ private fun HudTopSection(
                         .clip(RoundedCornerShape(8.dp))
                         .background(alertBgColor)
                         .border(1.5.dp, alertColor, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -763,7 +763,7 @@ private fun HudTopSection(
                             text = "${topAlertMember.status.shortLabel.uppercase()}: ${topAlertMember.name}$distTxt",
                             color = Color.White,
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -778,7 +778,7 @@ private fun HudTopSection(
                         }
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -793,7 +793,7 @@ private fun HudTopSection(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(alertColor)
                                 .clickable { onNavigateToAlertMember(topAlertMember) }
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text("Ir", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
@@ -1185,7 +1185,7 @@ private fun HudBottomSection(
                         .clip(RoundedCornerShape(12.dp))
                         .background(EnduPalette.Surface.copy(alpha = 0.96f))
                         .border(1.dp, EnduPalette.Accent.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
@@ -1202,18 +1202,21 @@ private fun HudBottomSection(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
-                            Text(
-                                text = when {
-                                    mapPickTarget == MapPickTarget.WAYPOINT -> "Ubicación del waypoint fijada en el centro"
-                                    mapPickTarget == MapPickTarget.GENERATOR_ORIGIN -> "Origen (Punto A) fijado en el centro"
-                                    mapPickTarget == MapPickTarget.GENERATOR_DESTINATION -> "Destino (Punto B) fijado en el centro"
-                                    mapPickTarget == MapPickTarget.BUG_REPORT_LOCATION -> "Punto del fallo fijado en el centro"
-                                    isSearchingForStop -> "Parada intermedia fijada en el centro"
-                                    else -> "Punto fijado en el centro de la pantalla"
-                                },
-                                color = EnduPalette.TextMuted,
-                                fontSize = 10.5.sp
-                            )
+                            val pickSubtitle = when {
+                                mapPickTarget == MapPickTarget.WAYPOINT -> "Waypoint"
+                                mapPickTarget == MapPickTarget.GENERATOR_ORIGIN -> "Origen (punto A)"
+                                mapPickTarget == MapPickTarget.GENERATOR_DESTINATION -> "Destino (punto B)"
+                                mapPickTarget == MapPickTarget.BUG_REPORT_LOCATION -> "Punto del fallo"
+                                isSearchingForStop -> "Parada intermedia"
+                                else -> null
+                            }
+                            if (pickSubtitle != null) {
+                                Text(
+                                    text = pickSubtitle,
+                                    color = EnduPalette.TextMuted,
+                                    fontSize = 10.5.sp
+                                )
+                            }
                         }
                     }
                     Row(
@@ -1249,7 +1252,7 @@ private fun HudBottomSection(
                                     .clickable { onConfirmPickAsStop() }
                             ) {
                                 CheckMarkIcon(color = Color.Black, size = 14.dp)
-                                Spacer(modifier = Modifier.width(5.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Añadir parada",
                                     color = Color.Black,
@@ -1309,7 +1312,7 @@ private fun HudBottomSection(
                                     .clickable { onConfirmPickOnMap() }
                             ) {
                                 CheckMarkIcon(color = EnduPalette.OnAccent, size = 14.dp)
-                                Spacer(modifier = Modifier.width(5.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (mapPickTarget == MapPickTarget.WAYPOINT) "Confirmar waypoint" else "Confirmar punto",
                                     color = EnduPalette.OnAccent,
@@ -1340,8 +1343,9 @@ private fun HudBottomSection(
 
                 // ----------------------------------------------------
                 // Tarjeta de Destino Buscado / Ruta Generada con Terreno, Paradas y Alternativas
+                // (Oculta durante navegación activa para dejar la pantalla limpia en ruta)
                 // ----------------------------------------------------
-                if (searchPin != null) {
+                if (searchPin != null && !isNavigating) {
                     DestinationRouteCard(
                         searchPin = searchPin,
                         intermediateWaypoints = intermediateWaypoints,
@@ -1366,8 +1370,8 @@ private fun HudBottomSection(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.Surface.copy(alpha = 0.95f))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1411,7 +1415,7 @@ private fun HudBottomSection(
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(EnduPalette.SurfaceHigh)
                                     .clickable { onOpenSelectedRouteOptions() }
-                                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 EditPencilIcon(
                                     color = EnduPalette.TextPrimary,
@@ -1419,7 +1423,7 @@ private fun HudBottomSection(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
 
                             // Botón para compartir / exportar el archivo .GPX
                             Box(
@@ -1428,7 +1432,7 @@ private fun HudBottomSection(
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(EnduPalette.SurfaceHigh)
                                     .clickable { onShareSelectedRoute() }
-                                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 ShareUploadIcon(
                                     color = EnduPalette.TextPrimary,
@@ -1436,7 +1440,7 @@ private fun HudBottomSection(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
 
                             // Botón para ver el perfil de altitud del track GPX
                             Row(
@@ -1445,7 +1449,7 @@ private fun HudBottomSection(
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(EnduPalette.SurfaceHigh)
                                     .clickable { onOpenElevation() }
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 ElevationChartIcon(
                                     color = EnduPalette.TextPrimary,
@@ -1470,10 +1474,10 @@ private fun HudBottomSection(
                                     .background(Color(0xFF00D4FF).copy(alpha = 0.18f))
                                     .border(1.dp, Color(0xFF00D4FF).copy(alpha = 0.6f), RoundedCornerShape(6.dp))
                                     .clickable { onOpenAddStopSearch() }
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 PlusAddIcon(color = Color(0xFF00D4FF), size = 10.dp)
-                                Spacer(modifier = Modifier.width(3.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Parada",
                                     color = Color(0xFF00D4FF),
@@ -1493,7 +1497,7 @@ private fun HudBottomSection(
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
                                         .clickable { onDeselectRoute() }
-                                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                                        .padding(horizontal = 4.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -1502,7 +1506,7 @@ private fun HudBottomSection(
                     // Lista de paradas intermedias hacia el track
                     if (intermediateWaypoints.isNotEmpty()) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             intermediateWaypoints.forEachIndexed { idx, wpt ->
@@ -1512,7 +1516,7 @@ private fun HudBottomSection(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(EnduPalette.SurfaceHigh.copy(alpha = 0.7f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
                                     Box(
                                         contentAlignment = Alignment.Center,
@@ -1629,7 +1633,7 @@ private fun HudBottomBar(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(EnduPalette.Surface.copy(alpha = 0.95f))
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showLeftItems) {
@@ -1637,7 +1641,7 @@ private fun HudBottomBar(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (showNavBtn) {
@@ -1650,7 +1654,7 @@ private fun HudBottomBar(
                             .clickable {
                                 if (isNavigating) onStopNavigation() else onRequestStartNavigation()
                             }
-                            .padding(horizontal = 9.dp)
+                            .padding(horizontal = 10.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (isNavigating) {
@@ -1658,7 +1662,7 @@ private fun HudBottomBar(
                             } else {
                                 NavArrowIcon(color = Color.White)
                             }
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (isNavigating) "Parar" else "Iniciar ruta",
                                 color = Color.White,
@@ -1711,16 +1715,16 @@ private fun HudBottomBar(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
+                                .size(8.dp)
                                 .clip(CircleShape)
                                 .background(EnduPalette.Danger)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "REC",
                             color = if (isRecording) EnduPalette.Danger else EnduPalette.TextPrimary,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Black
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -1733,7 +1737,7 @@ private fun HudBottomBar(
                             .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.SurfaceHigh)
                             .clickable { onOpenRoutes() }
-                            .padding(horizontal = 11.dp)
+                            .padding(horizontal = 12.dp)
                     ) {
                         Text(
                             text = "Tracks",
@@ -1752,7 +1756,7 @@ private fun HudBottomBar(
                             .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.SurfaceHigh)
                             .clickable { onOpenRouteGenerator() }
-                            .padding(horizontal = 9.dp)
+                            .padding(horizontal = 10.dp)
                     ) {
                         Text(
                             text = "Crear",
@@ -1938,7 +1942,7 @@ private fun DroppedPinCard(
             .background(EnduPalette.Surface.copy(alpha = 0.96f))
             .border(1.dp, EnduPalette.Accent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1948,7 +1952,7 @@ private fun DroppedPinCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     QuickPinIcon(color = EnduPalette.Accent, size = 14.dp)
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = droppedPin.title,
                         color = EnduPalette.TextPrimary,
@@ -2025,7 +2029,7 @@ private fun DroppedPinCard(
                 } else {
                     NavArrowIcon(color = Color.White, size = 11.dp)
                 }
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (hasSearchPin) "Cambiar" else "Ir",
                     color = Color.White,
@@ -2049,7 +2053,7 @@ private fun DroppedPinCard(
                 MapPinTargetIcon(color = Color(0xFFFFC107), size = 12.dp)
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "Crear Waypoint",
+                    text = "Crear waypoint",
                     color = Color(0xFFFFC107),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
