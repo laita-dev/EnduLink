@@ -1192,7 +1192,8 @@ class EnduController {
                 throw e
             } catch (e: Exception) {
                 _isCalculatingDestinationRoute.value = false
-                _statusBannerMessage.value = "Error generando loop: ${e.message}"
+                val detail = e.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""
+                _statusBannerMessage.value = "No se pudo generar el loop$detail"
             }
         }
     }
@@ -1321,7 +1322,7 @@ class EnduController {
                     destinationName = dest.title,
                     waypoints = waypoints,
                     profile = profile,
-                    requestAlternatives = !isAutoRecalculate && waypoints.isEmpty()
+                    requestAlternatives = !isAutoRecalculate && !_isNavigating.value && waypoints.isEmpty()
                 )
                 _destinationRouteOptions.value = routes
                 _selectedDestinationOptionIndex.value = 0
@@ -1350,7 +1351,8 @@ class EnduController {
             } catch (e: Exception) {
                 _isCalculatingDestinationRoute.value = false
                 if (!isAutoRecalculate) {
-                    _statusBannerMessage.value = "No se pudo calcular ruta: ${e.message}"
+                    val detail = e.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""
+                    _statusBannerMessage.value = "No se pudo calcular la ruta$detail"
                 }
             }
         }
@@ -1416,6 +1418,14 @@ class EnduController {
     }
 
     fun startNavigation() {
+        val committed = commitRouteSelection(
+            options = _destinationRouteOptions.value,
+            selectedIndex = _selectedDestinationOptionIndex.value
+        )
+        if (committed.size != _destinationRouteOptions.value.size) {
+            _destinationRouteOptions.value = committed
+            _selectedDestinationOptionIndex.value = 0
+        }
         _isNavigating.value = true
         consecutiveOffRoadSamples = 0
         updateBackgroundKeepAlive()
@@ -1482,7 +1492,7 @@ class EnduController {
                 _isCalculatingApproach.value = false
 
                 if (!isAutoRecalculate && firstApproach?.isOfflineFallback == true) {
-                    _statusBannerMessage.value = "Sin cobertura: enlace directo offline activado (${(firstApproach.distanceKm * 10.0).roundToInt() / 10.0} km)"
+                    _statusBannerMessage.value = "Sin cobertura · Enlace directo offline (${(firstApproach.distanceKm * 10.0).roundToInt() / 10.0} km)"
                 } else if (isAutoRecalculate && firstApproach != null && !firstApproach.isOfflineFallback) {
                     _statusBannerMessage.value = "Enlace recalculado: ${(firstApproach.distanceKm * 10.0).roundToInt() / 10.0} km (~${firstApproach.expectedMinutes} min)"
                 }
@@ -1500,7 +1510,8 @@ class EnduController {
             } catch (e: Exception) {
                 _isCalculatingApproach.value = false
                 if (!isAutoRecalculate) {
-                    _statusBannerMessage.value = "Error al calcular enlace: ${e.message}"
+                    val detail = e.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""
+                    _statusBannerMessage.value = "No se pudo calcular el enlace$detail"
                     if (autoStart) startNavigation()
                 }
             }
@@ -2140,7 +2151,7 @@ class EnduController {
             _bikeQr.value = parsed
             persistSettings()
             logBike("QR reconocido: ${parsed.name} (SSID: ${parsed.ssid})")
-            _statusBannerMessage.value = "QR reconocido: Conectando a «${parsed.ssid}»..."
+            _statusBannerMessage.value = "QR reconocido · Conectando a «${parsed.ssid}»..."
             connectToBikeWifi(parsed.ssid, parsed.password) { ok, message ->
                 logBike(message)
                 if (ok) {
@@ -2891,7 +2902,7 @@ class EnduController {
             _isSubmittingBugReport.value = false
             _showBugReportSheet.value = false
             _statusBannerMessage.value = when (outcome) {
-                BugSubmitOutcome.SENT_ONLINE -> "Reporte enviado · El agente IA lo analizará en GitHub"
+                BugSubmitOutcome.SENT_ONLINE -> "Reporte enviado"
                 BugSubmitOutcome.QUEUED_OFFLINE -> "Guardado en cola offline · Se enviará al tener red"
                 BugSubmitOutcome.ERROR -> "No se pudo guardar el reporte"
             }
@@ -2916,5 +2927,14 @@ class EnduController {
 
     companion object {
         val shared by lazy { EnduController() }
+
+        internal fun commitRouteSelection(
+            options: List<CalculatedRoadRoute>,
+            selectedIndex: Int
+        ): List<CalculatedRoadRoute> {
+            if (options.size <= 1) return options
+            val chosen = options.getOrNull(selectedIndex) ?: options.first()
+            return listOf(chosen)
+        }
     }
 }
