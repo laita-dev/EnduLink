@@ -49,7 +49,7 @@ fun LogViewSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Registro de Conexión Pantalla",
+                    text = "Registro de conexión",
                     color = EnduPalette.TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
@@ -76,7 +76,7 @@ fun LogViewSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             if (logs.isEmpty()) {
                 Box(
@@ -95,7 +95,7 @@ fun LogViewSheet(
                         .heightIn(max = 300.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.SurfaceHigh)
-                        .padding(10.dp),
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     items(logs) { line ->

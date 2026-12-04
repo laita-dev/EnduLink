@@ -66,7 +66,7 @@ fun BugReportSheet(
                 modifier = Modifier
                     .widthIn(max = 720.dp)
                     .fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -169,7 +169,7 @@ fun BugReportSheet(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
@@ -186,43 +186,26 @@ private fun BugSheetHeader(onClose: () -> Unit) {
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(EnduPalette.Accent.copy(alpha = 0.16f))
-                    .border(1.dp, EnduPalette.Accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-            ) {
-                BugReportIcon(color = EnduPalette.Accent, size = 18.dp)
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Reportar Bug o Mejora",
-                    color = EnduPalette.TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Triaje automático por IA y seguimiento en GitHub",
-                    color = EnduPalette.TextMuted,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            BugReportIcon(color = EnduPalette.Accent, size = 18.dp)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Reportar bug o mejora",
+                color = EnduPalette.TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
         }
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(32.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(EnduPalette.SurfaceHigh)
-                .border(1.dp, EnduPalette.Outline, RoundedCornerShape(10.dp))
+                .border(1.dp, EnduPalette.Outline, RoundedCornerShape(8.dp))
                 .clickable { onClose() }
         ) {
             CloseCrossIcon(color = EnduPalette.TextPrimary, size = 14.dp)
@@ -253,7 +236,7 @@ private fun BugCrashBannerCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 WarningTriangleIcon(color = EnduPalette.Danger, size = 16.dp)
-                Spacer(modifier = Modifier.width(7.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Cierre inesperado detectado",
                     color = EnduPalette.Danger,
@@ -345,25 +328,25 @@ private fun BugCategorySelector(
             text = "CATEGORÍA",
             color = EnduPalette.TextMuted,
             fontSize = 11.sp,
-            fontWeight = FontWeight.Black
+            fontWeight = FontWeight.SemiBold
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             BugReportCategory.entries.forEach { cat ->
                 val isSelected = cat == selected
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(if (isSelected) EnduPalette.Accent else EnduPalette.Surface)
                         .border(
                             width = 1.dp,
                             color = if (isSelected) EnduPalette.Accent else EnduPalette.Outline,
-                            shape = RoundedCornerShape(9.dp)
+                            shape = RoundedCornerShape(8.dp)
                         )
                         .clickable { onSelect(cat) }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -377,11 +360,13 @@ private fun BugCategorySelector(
                 }
             }
         }
-        Text(
-            text = selected.subtitle,
-            color = EnduPalette.TextMuted,
-            fontSize = 11.sp
-        )
+        if (selected.subtitle.isNotBlank()) {
+            Text(
+                text = selected.subtitle,
+                color = EnduPalette.TextMuted,
+                fontSize = 11.sp
+            )
+        }
     }
 }
 
@@ -406,11 +391,11 @@ private fun BugFormFieldsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(EnduPalette.Surface)
-            .border(1.dp, EnduPalette.Outline, RoundedCornerShape(14.dp))
+            .border(1.dp, EnduPalette.Outline, RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         OutlinedTextField(
             value = userTitle,
@@ -424,16 +409,10 @@ private fun BugFormFieldsCard(
             value = userMessage,
             onValueChange = onMessageChange,
             label = { Text("Describe el problema o mejora *") },
-            placeholder = { Text("Qué pasó, cómo reproducirlo o qué añadirías...") },
             minLines = 4,
             maxLines = 8,
             colors = fieldColors,
             modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            text = "Tu mensaje original se enviará íntegro junto con el análisis de nuestro agente IA.",
-            color = EnduPalette.TextMuted,
-            fontSize = 10.5.sp
         )
         OutlinedTextField(
             value = userContact,
@@ -480,7 +459,7 @@ private fun BugContextOptionsCard(
                     .clip(RoundedCornerShape(8.dp))
                     .background(EnduPalette.SurfaceHigh)
                     .clickable { onPickLocationOnMap() }
-                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 MapPinTargetIcon(color = EnduPalette.Accent, size = 15.dp)
                 Spacer(modifier = Modifier.width(8.dp))

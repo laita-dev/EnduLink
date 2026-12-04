@@ -315,7 +315,7 @@ actual fun connectToBikeWifi(
         openPlatformWifiSettings()
         onResult(
             true,
-            "Red «$cleanSsid» registrada (clave $password copiada). Conéctate en Ajustes Wi-Fi la primera vez y la pantalla saldrá sola."
+            "Red «$cleanSsid» registrada y clave $password copiada. Conéctate una vez en Ajustes Wi-Fi."
         )
     } else {
         // Android 8/9: WifiConfiguration clásico
@@ -594,7 +594,7 @@ private fun AndroidQrScannerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
                     .align(Alignment.TopCenter),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -642,7 +642,7 @@ private fun AndroidQrScannerDialog(
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = if (torchEnabled) "Linterna ON" else "Linterna",
+                            text = if (torchEnabled) "Linterna activa" else "Linterna",
                             color = if (torchEnabled) EnduPalette.OnAccent else Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -658,7 +658,7 @@ private fun AndroidQrScannerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 22.dp)
+                    .padding(horizontal = 24.dp, vertical = 24.dp)
                     .align(Alignment.BottomCenter),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -687,10 +687,6 @@ private fun AndroidQrScannerDialog(
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold
                     )
-                }
-
-                TextButton(onClick = onDismiss) {
-                    Text("Cancelar", color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
                 }
             }
         }

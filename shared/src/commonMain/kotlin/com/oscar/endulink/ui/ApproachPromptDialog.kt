@@ -45,7 +45,7 @@ fun ApproachPromptDialog(
                     fontSize = 13.sp,
                     lineHeight = 18.sp
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Opción 1: Al inicio
                 Button(
@@ -54,7 +54,7 @@ fun ApproachPromptDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("🛣️ Enlace al inicio del track", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Enlace al inicio del track", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -65,7 +65,7 @@ fun ApproachPromptDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("📍 Enlace al punto más cercano", color = EnduPalette.TextPrimary, fontSize = 13.sp)
+                    Text("Enlace al punto más cercano", color = EnduPalette.TextPrimary, fontSize = 13.sp)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -76,7 +76,7 @@ fun ApproachPromptDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("🏁 Enlace al final del track", color = EnduPalette.TextPrimary, fontSize = 13.sp)
+                    Text("Enlace al final del track", color = EnduPalette.TextPrimary, fontSize = 13.sp)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
 

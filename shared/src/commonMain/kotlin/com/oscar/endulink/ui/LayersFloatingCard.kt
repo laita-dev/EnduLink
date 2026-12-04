@@ -36,7 +36,7 @@ fun LayersFloatingCard(
             .background(EnduPalette.Surface.copy(alpha = 0.98f))
             .border(1.dp, EnduPalette.Outline, RoundedCornerShape(14.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Cabecera con título y botón de cierre
         Row(
@@ -48,7 +48,7 @@ fun LayersFloatingCard(
                 LayersIcon(color = EnduPalette.Accent, size = 18.dp)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Capas del Mapa (HD)",
+                    text = "Capas del mapa",
                     color = EnduPalette.TextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
@@ -67,7 +67,7 @@ fun LayersFloatingCard(
 
         // Lista / Cuadrícula de capas
         Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .heightIn(max = 460.dp)
                 .verticalScroll(rememberScrollState())
@@ -76,15 +76,15 @@ fun LayersFloatingCard(
             val layers = listOf(
                 Triple(
                     MapLayer.CARRETERAS,
-                    if (useAppleNative) "Apple Maps (Nativo)" else "Carreteras (Vial HD)",
-                    if (useAppleNative) "Mapa nativo de Apple en iPhone · Vial HD en TFT" else "Cartografía vial limpia HD · Online"
+                    if (useAppleNative) "Apple Maps" else "Carreteras",
+                    if (useAppleNative) "Nativo en iPhone · Vial en TFT" else "Vial · Online"
                 ),
-                Triple(MapLayer.ESRI_STREET, "Esri World Street", "Mapa vial Esri (idéntico al usado por MotIOS en TFT, Offline)"),
-                Triple(MapLayer.OSMAND, "OsmAnd Outdoor (HD)", "Mapa oficial OsmAnd de pistas, senderos y curvas (Offline)"),
-                Triple(MapLayer.TRAIL_OSM, "Trail OSM (CyclOSM)", "Pistas de tierra, senderos, fuentes y curvas (Offline)"),
-                Triple(MapLayer.IGN_TOPO, "IGN Topográfico", "MTN25 España oficial con curvas de nivel (Offline)"),
-                Triple(MapLayer.SATELITE_HIBRIDO, "Satélite Híbrido (HD)", "Foto aérea con carreteras y localidades (Offline)"),
-                Triple(MapLayer.SATELITE_PURO, "Satélite Puro (Esri)", "Ortofoto aérea limpia sin rótulos (Offline)")
+                Triple(MapLayer.ESRI_STREET, "Esri World Street", "Vial · Offline"),
+                Triple(MapLayer.OSMAND, "OsmAnd Outdoor", "Pistas, senderos y curvas · Offline"),
+                Triple(MapLayer.TRAIL_OSM, "Trail OSM (CyclOSM)", "Pistas, senderos y fuentes · Offline"),
+                Triple(MapLayer.IGN_TOPO, "IGN Topográfico", "MTN25 España, curvas de nivel · Offline"),
+                Triple(MapLayer.SATELITE_HIBRIDO, "Satélite híbrido", "Foto aérea con carreteras · Offline"),
+                Triple(MapLayer.SATELITE_PURO, "Satélite puro (Esri)", "Ortofoto sin rótulos · Offline")
             )
 
             for ((lay, label, desc) in layers) {
@@ -100,7 +100,7 @@ fun LayersFloatingCard(
                             shape = RoundedCornerShape(8.dp)
                         )
                         .clickable { onSelectLayer(lay) }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {

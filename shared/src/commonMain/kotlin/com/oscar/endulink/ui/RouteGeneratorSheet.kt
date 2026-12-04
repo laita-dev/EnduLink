@@ -61,7 +61,7 @@ fun RouteGeneratorSheet(
                 modifier = Modifier
                     .widthIn(max = 720.dp)
                     .fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -101,12 +101,12 @@ fun RouteGeneratorSheet(
 
                 item {
                     Text(
-                        text = "TIPO DE RUTA Y DIFICULTAD",
+                        text = "Tipo de ruta y dificultad",
                         color = EnduPalette.TextMuted,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.8.sp,
-                        modifier = Modifier.padding(top = 2.dp)
+                        modifier = Modifier.padding(top = 4.dp)
                     )
                 }
 
@@ -147,11 +147,11 @@ fun RouteGeneratorSheet(
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
                             val label = if (isLoopMode) {
-                                "Generar Loop · $loopKm km (${selectedProfile.shortLabel})"
+                                "Generar loop de $loopKm km"
                             } else if (destPin != null) {
-                                "Generar Ruta ${selectedProfile.shortLabel}"
+                                "Generar ruta ${selectedProfile.shortLabel}"
                             } else {
-                                "Selecciona un destino (Punto B)"
+                                "Selecciona un destino"
                             }
                             Text(
                                 text = label,
@@ -163,7 +163,7 @@ fun RouteGeneratorSheet(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
@@ -180,43 +180,26 @@ private fun GeneratorHeader(onClose: () -> Unit) {
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(EnduPalette.Accent.copy(alpha = 0.16f))
-                    .border(1.dp, EnduPalette.Accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-            ) {
-                RoutePathIcon(color = EnduPalette.Accent, size = 18.dp)
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Generador de Rutas",
-                    color = EnduPalette.TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Punto a punto o Loop circular por dificultad",
-                    color = EnduPalette.TextMuted,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            RoutePathIcon(color = EnduPalette.Accent, size = 18.dp)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Generador de rutas",
+                color = EnduPalette.TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
         }
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(32.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(EnduPalette.SurfaceHigh)
-                .border(1.dp, EnduPalette.Outline, RoundedCornerShape(10.dp))
+                .border(1.dp, EnduPalette.Outline, RoundedCornerShape(8.dp))
                 .clickable { onClose() }
         ) {
             CloseCrossIcon(color = EnduPalette.TextPrimary, size = 14.dp)
@@ -239,14 +222,14 @@ private fun GeneratorModeSwitch(
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         GeneratorModeTab(
-            title = "Punto a Punto",
+            title = "Punto a punto",
             selected = !isLoopMode,
             icon = { tint -> RoutePathIcon(color = tint, size = 15.dp) },
             onClick = { onSetLoopMode(false) },
             modifier = Modifier.weight(1f)
         )
         GeneratorModeTab(
-            title = "Circular (Loop)",
+            title = "Circular",
             selected = isLoopMode,
             icon = { tint -> LoopRouteIcon(color = tint, size = 15.dp) },
             onClick = { onSetLoopMode(true) },
@@ -268,7 +251,7 @@ private fun GeneratorModeTab(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(40.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (selected) EnduPalette.Accent else Color.Transparent)
             .clickable { onClick() }
             .padding(horizontal = 8.dp)
@@ -305,18 +288,18 @@ private fun GeneratorPointsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(EnduPalette.Surface)
-            .border(1.dp, EnduPalette.Outline, RoundedCornerShape(14.dp))
+            .border(1.dp, EnduPalette.Outline, RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         PointPickerRow(
             badge = if (isLoopMode) "O" else "A",
             badgeColor = EnduPalette.Success,
-            label = if (isLoopMode) "Punto de Salida / Llegada" else "Origen (Punto A)",
+            label = if (isLoopMode) "Salida y llegada" else "Origen",
             value = originPin?.title ?: "Mi ubicación GPS actual",
-            subtitle = originPin?.subtitle ?: "Usa tu posición en tiempo real",
+            subtitle = originPin?.subtitle,
             showResetGps = originPin != null,
             onResetGps = onResetOriginToGps,
             onSearch = onSearchOrigin,
@@ -328,9 +311,9 @@ private fun GeneratorPointsCard(
             PointPickerRow(
                 badge = "B",
                 badgeColor = EnduPalette.Accent,
-                label = "Destino (Punto B)",
+                label = "Destino",
                 value = destPin?.title ?: "Elegir destino...",
-                subtitle = destPin?.subtitle ?: "Busca un lugar o márcalo en el mapa",
+                subtitle = destPin?.subtitle,
                 showResetGps = false,
                 onResetGps = {},
                 onSearch = onSearchDest,
@@ -346,13 +329,13 @@ private fun PointPickerRow(
     badgeColor: Color,
     label: String,
     value: String,
-    subtitle: String,
+    subtitle: String?,
     showResetGps: Boolean,
     onResetGps: () -> Unit,
     onSearch: () -> Unit,
     onPickOnMap: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -369,7 +352,7 @@ private fun PointPickerRow(
                     text = badge,
                     color = badgeColor,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Black
+                    fontWeight = FontWeight.SemiBold
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
@@ -383,13 +366,15 @@ private fun PointPickerRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = subtitle,
-                    color = EnduPalette.TextSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = EnduPalette.TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (showResetGps) {
                 Box(
@@ -413,7 +398,7 @@ private fun PointPickerRow(
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .height(34.dp)
+                    .height(32.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(EnduPalette.SurfaceHigh)
                     .clickable { onSearch() }
@@ -432,7 +417,7 @@ private fun PointPickerRow(
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .height(34.dp)
+                    .height(32.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(EnduPalette.Accent.copy(alpha = 0.16f))
                     .border(1.dp, EnduPalette.Accent.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
@@ -461,9 +446,9 @@ private fun GeneratorLoopConfigCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(EnduPalette.Surface)
-            .border(1.dp, EnduPalette.Outline, RoundedCornerShape(14.dp))
+            .border(1.dp, EnduPalette.Outline, RoundedCornerShape(12.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -473,7 +458,7 @@ private fun GeneratorLoopConfigCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Distancia aproximada del Loop",
+                text = "Distancia aproximada del loop",
                 color = EnduPalette.TextPrimary,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold
@@ -482,7 +467,7 @@ private fun GeneratorLoopConfigCard(
                 text = "$loopKm km",
                 color = EnduPalette.Accent,
                 fontSize = 17.sp,
-                fontWeight = FontWeight.Black
+                fontWeight = FontWeight.SemiBold
             )
         }
 
@@ -508,8 +493,8 @@ private fun GeneratorLoopConfigCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(7.dp))
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(if (selected) EnduPalette.Accent else EnduPalette.SurfaceHigh)
                         .clickable { onSetLoopKm(preset) }
                 ) {
@@ -588,15 +573,7 @@ private fun TerrainProfileOptionCard(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(badgeColor.copy(alpha = 0.16f))
-        ) {
-            TerrainProfileIcon(profile = profile, color = badgeColor, size = 19.dp)
-        }
+        TerrainProfileIcon(profile = profile, color = badgeColor, size = 18.dp)
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -611,7 +588,7 @@ private fun TerrainProfileOptionCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(5.dp))
+                        .clip(RoundedCornerShape(4.dp))
                         .background(badgeColor.copy(alpha = 0.22f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
@@ -619,7 +596,7 @@ private fun TerrainProfileOptionCard(
                         text = profile.difficultyBadge,
                         color = badgeColor,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
                 }
@@ -663,15 +640,15 @@ fun TerrainProfileSelectorRow(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(if (selected) accent.copy(alpha = 0.22f) else EnduPalette.SurfaceHigh)
                     .border(
                         width = 1.dp,
                         color = if (selected) accent else Color.Transparent,
-                        shape = RoundedCornerShape(7.dp)
+                        shape = RoundedCornerShape(8.dp)
                     )
                     .clickable { onSelectProfile(profile) }
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 TerrainProfileIcon(profile = profile, color = tint, size = 13.dp)
                 Spacer(modifier = Modifier.width(5.dp))

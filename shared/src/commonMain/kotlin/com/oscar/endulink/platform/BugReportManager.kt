@@ -23,11 +23,11 @@ enum class BugReportCategory(
     val subtitle: String,
     val ghLabel: String
 ) {
-    BUG("bug", "Fallo / Error", "Algo no funciona o la app falla", "bug"),
-    IMPROVEMENT("improvement", "Idea / Mejora", "Sugerencia o nueva funcionalidad", "enhancement"),
-    TFT_MOTO("tft", "Pantalla Moto (TFT)", "Conexión Wi-Fi, QR o vídeo en la moto", "area:tft"),
-    ROUTING_MAP("map", "Rutas, GPX o Mapas", "Generador de rutas, tracks o teselas offline", "area:mapas"),
-    GROUPS("group", "Grupo en Vivo", "Posición de compañeros o sala de grupo", "area:grupos")
+    BUG("bug", "Fallo o error", "", "bug"),
+    IMPROVEMENT("improvement", "Idea o mejora", "", "enhancement"),
+    TFT_MOTO("tft", "Pantalla moto (TFT)", "Conexión Wi-Fi, QR o vídeo en la moto", "area:tft"),
+    ROUTING_MAP("map", "Rutas, GPX o mapas", "Generador de rutas, tracks o teselas offline", "area:mapas"),
+    GROUPS("group", "Grupo en vivo", "Posición de compañeros o sala de grupo", "area:grupos")
 }
 
 @Serializable

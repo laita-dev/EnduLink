@@ -54,7 +54,7 @@ fun AppUpdateDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp)
+                    .padding(16.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -64,7 +64,7 @@ fun AppUpdateDialog(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .clickable { onDismiss() }
                     ) {
@@ -80,7 +80,7 @@ fun AppUpdateDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.4f))
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -122,7 +122,7 @@ fun AppUpdateSectionCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -198,20 +198,12 @@ private fun AppUpdateSectionContent(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(EnduPalette.Accent.copy(alpha = 0.18f))
-            ) {
-                MotorcycleSilhouetteIcon(
-                    color = EnduPalette.Accent,
-                    size = 18.dp
-                )
-            }
+            MotorcycleSilhouetteIcon(
+                color = EnduPalette.Accent,
+                size = 18.dp
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = when {
@@ -232,7 +224,7 @@ private fun AppUpdateSectionContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         when (state) {
             UpdateUiState.CHECKING -> {
@@ -241,7 +233,7 @@ private fun AppUpdateSectionContent(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.SurfaceHigh)
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -261,7 +253,7 @@ private fun AppUpdateSectionContent(
             UpdateUiState.UP_TO_DATE -> {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -269,19 +261,11 @@ private fun AppUpdateSectionContent(
                             .clip(RoundedCornerShape(10.dp))
                             .background(EnduPalette.Success.copy(alpha = 0.12f))
                             .border(1.dp, EnduPalette.Success.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(EnduPalette.Success.copy(alpha = 0.2f))
-                        ) {
-                            CheckCircleIcon(color = EnduPalette.Success, size = 18.dp)
-                        }
+                        CheckCircleIcon(color = EnduPalette.Success, size = 18.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Estás al día",
@@ -332,7 +316,7 @@ private fun AppUpdateSectionContent(
                 if (rel != null) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -340,19 +324,11 @@ private fun AppUpdateSectionContent(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(EnduPalette.Accent.copy(alpha = 0.18f))
                                 .border(1.dp, EnduPalette.Accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                                .padding(10.dp),
+                                .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(EnduPalette.Accent.copy(alpha = 0.22f))
-                            ) {
-                                DownloadTrayIcon(color = EnduPalette.Accent, size = 16.dp)
-                            }
+                            DownloadTrayIcon(color = EnduPalette.Accent, size = 16.dp)
                             Column {
                                 Text(
                                     text = "Nueva versión disponible: v${rel.versionName}",
@@ -360,22 +336,22 @@ private fun AppUpdateSectionContent(
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Text(
-                                    text = if (isAndroid) {
-                                        rel.apkSizeMb?.let { "Tamaño APK: $it MB" } ?: "Lista para descargar"
-                                    } else {
-                                        "Actualización disponible para iOS"
-                                    },
-                                    color = EnduPalette.TextSecondary,
-                                    fontSize = 11.sp
-                                )
+                                if (isAndroid && rel.apkSizeMb != null) {
+                                    Text(
+                                        text = "Tamaño APK: ${rel.apkSizeMb} MB",
+                                        color = EnduPalette.TextSecondary,
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
                         }
 
-                        ReleaseNotesCard(
-                            title = "Cambios en v${rel.versionName}:",
-                            notes = rel.releaseNotes.ifBlank { "Mejoras de rendimiento y corrección de errores." }
-                        )
+                        if (rel.releaseNotes.isNotBlank()) {
+                            ReleaseNotesCard(
+                                title = "Cambios en v${rel.versionName}:",
+                                notes = rel.releaseNotes
+                            )
+                        }
 
                         if (isAndroid && rel.apkDownloadUrl != null) {
                             Button(
@@ -395,7 +371,7 @@ private fun AppUpdateSectionContent(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.Success),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth().height(42.dp)
+                                modifier = Modifier.fillMaxWidth().height(40.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -403,7 +379,7 @@ private fun AppUpdateSectionContent(
                                 ) {
                                     DownloadTrayIcon(color = Color.White, size = 16.dp)
                                     Text(
-                                        text = "Descargar e Instalar APK",
+                                        text = "Descargar e instalar APK",
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp
@@ -416,17 +392,17 @@ private fun AppUpdateSectionContent(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(EnduPalette.SurfaceHigh)
-                                    .padding(10.dp),
+                                    .padding(12.dp),
                                 verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 InfoCircleIcon(
                                     color = EnduPalette.Accent,
                                     size = 16.dp,
-                                    modifier = Modifier.padding(top = 1.dp)
+                                    modifier = Modifier.padding(top = 2.dp)
                                 )
                                 Text(
-                                    text = "Hay una nueva versión disponible (v${rel.versionName}). Descarga el nuevo IPA desde Releases y renuévalo con Sideloadly o SideStore.",
+                                    text = "Descarga el nuevo IPA desde Releases y renuévalo con Sideloadly o SideStore.",
                                     color = EnduPalette.TextSecondary,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp
@@ -439,7 +415,7 @@ private fun AppUpdateSectionContent(
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth().height(40.dp)
                                 ) {
-                                    Text("Entendido", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                    Text("Cerrar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                                 }
                             }
                         }
@@ -602,17 +578,9 @@ private fun StoreManagedVersionBlock(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(EnduPalette.Accent.copy(alpha = 0.18f))
-            ) {
-                MotorcycleSilhouetteIcon(color = EnduPalette.Accent, size = 18.dp)
-            }
+            MotorcycleSilhouetteIcon(color = EnduPalette.Accent, size = 18.dp)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "EnduLink",
@@ -635,7 +603,7 @@ private fun StoreManagedVersionBlock(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.SurfaceHigh)
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -661,40 +629,22 @@ private fun StoreManagedVersionBlock(
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.Accent.copy(alpha = 0.18f))
                         .border(1.dp, EnduPalette.Accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                        .padding(10.dp),
+                        .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(EnduPalette.Accent.copy(alpha = 0.22f))
-                    ) {
-                        DownloadTrayIcon(color = EnduPalette.Accent, size = 16.dp)
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (versionLabel != null) {
-                                "Nueva versión disponible: $versionLabel"
-                            } else {
-                                "Nueva versión disponible en $storeName"
-                            },
-                            color = EnduPalette.TextPrimary,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isAndroid && info?.canStartInAppUpdate == true) {
-                                "Actualización oficial lista mediante Google Play."
-                            } else {
-                                "Disponible para actualizar desde $storeName."
-                            },
-                            color = EnduPalette.TextSecondary,
-                            fontSize = 11.sp
-                        )
-                    }
+                    DownloadTrayIcon(color = EnduPalette.Accent, size = 16.dp)
+                    Text(
+                        text = if (versionLabel != null) {
+                            "Nueva versión disponible: $versionLabel"
+                        } else {
+                            "Nueva versión disponible en $storeName"
+                        },
+                        color = EnduPalette.TextPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 val notes = info?.releaseNotes
@@ -722,7 +672,7 @@ private fun StoreManagedVersionBlock(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.Success),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    modifier = Modifier.fillMaxWidth().height(40.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -747,7 +697,7 @@ private fun StoreManagedVersionBlock(
                         onClick = { PlatformAppUpdater.openExternalUrl(info.storeUrl) },
                         colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.SurfaceHigh),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().height(38.dp)
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
                     ) {
                         Text(
                             text = "Abrir ficha en Google Play",
@@ -768,19 +718,11 @@ private fun StoreManagedVersionBlock(
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.Success.copy(alpha = 0.12f))
                         .border(1.dp, EnduPalette.Success.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(EnduPalette.Success.copy(alpha = 0.2f))
-                    ) {
-                        CheckCircleIcon(color = EnduPalette.Success, size = 18.dp)
-                    }
+                    CheckCircleIcon(color = EnduPalette.Success, size = 18.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (published) "Estás al día" else "Actualizaciones por $storeName",
@@ -793,7 +735,7 @@ private fun StoreManagedVersionBlock(
                                 "Tienes la última versión disponible en $storeName (v$currentVersion)."
                             } else {
                                 info?.statusDetail
-                                    ?: "Las actualizaciones de esta edición se gestionan de forma segura a través de $storeName."
+                                    ?: "Las actualizaciones de esta edición se gestionan a través de $storeName."
                             },
                             color = EnduPalette.TextSecondary,
                             fontSize = 11.sp,

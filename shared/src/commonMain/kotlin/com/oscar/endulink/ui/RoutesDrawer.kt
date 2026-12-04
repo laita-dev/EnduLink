@@ -62,7 +62,7 @@ fun RoutesDrawer(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(EnduPalette.SurfaceHigh)
                         .clickable { onClose() }
                 ) {
@@ -111,7 +111,7 @@ fun RoutesDrawer(
                         RoutePathIcon(color = EnduPalette.Accent, size = 15.dp)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Generar Ruta",
+                            text = "Generar ruta",
                             color = EnduPalette.Accent,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
@@ -121,7 +121,7 @@ fun RoutesDrawer(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Botón secundario para pista de muestra
             Row(
@@ -129,7 +129,7 @@ fun RoutesDrawer(
                 horizontalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = "O cargar track de muestra (Guadarrama)",
+                    text = "Cargar track de muestra",
                     color = EnduPalette.TextMuted,
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -196,7 +196,7 @@ private fun RouteItemRow(
                 shape = RoundedCornerShape(12.dp)
             )
             .clickable { onSelect() }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Fila superior: Color + Nombre completo + Distancia/Desnivel + Insignia activa
@@ -219,7 +219,7 @@ private fun RouteItemRow(
                         .clickable { onCycleColor() }
                 )
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Column {
                     Text(
@@ -243,15 +243,15 @@ private fun RouteItemRow(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(4.dp))
                         .background(EnduPalette.Accent.copy(alpha = 0.2f))
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = "ACTIVA",
                         color = EnduPalette.Accent,
                         fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -260,7 +260,7 @@ private fun RouteItemRow(
         // Fila inferior: botones de acción vectoriales 100% alineados en cuadrícula uniforme
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 1. Editar nombre, color y ajustes del track

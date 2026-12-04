@@ -35,14 +35,15 @@ fun WaypointDetailSheet(
         (distM / 100.0).roundToInt() / 10.0
     }
 
-    val (categoryTitle, icon, color) = when (waypoint.symbol?.lowercase()) {
-        "gate" -> Triple("Cancela / Valla", "🚪", Color(0xFFFF9800))
-        "rock" -> Triple("Paso Difícil / Trialera", "🪨", Color(0xFFFF5722))
-        "water" -> Triple("Fuente / Punto de Agua", "💧", Color(0xFF00E5FF))
-        "danger" -> Triple("Peligro en Pista", "⚠️", Color(0xFFFF1744))
-        "fuel" -> Triple("Gasolinera / Repostaje", "⛽", Color(0xFF00E676))
-        "camp" -> Triple("Campamento / Mirador", "🏕️", Color(0xFFAB47BC))
-        else -> Triple("Punto Marcado", "📍", Color(0xFFFFC107))
+    val catId = waypoint.symbol?.lowercase() ?: "flag"
+    val (categoryTitle, color) = when (catId) {
+        "gate" -> "Cancela" to Color(0xFFFF9800)
+        "rock" -> "Paso difícil" to Color(0xFFFF5722)
+        "water" -> "Agua / fuente" to Color(0xFF00E5FF)
+        "danger" -> "Peligro" to Color(0xFFFF1744)
+        "fuel" -> "Gasolina" to Color(0xFF00E676)
+        "camp" -> "Mirador" to Color(0xFFAB47BC)
+        else -> "Punto" to Color(0xFFFFC107)
     }
 
     Card(
@@ -53,23 +54,18 @@ fun WaypointDetailSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .padding(16.dp)
         ) {
             // Cabecera con Icono, Nombre y Cerrar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(color.copy(alpha = 0.22f))
-                        .border(1.5.dp, color, CircleShape)
-                ) {
-                    Text(text = icon, fontSize = 22.sp)
-                }
+                WaypointCategoryIcon(
+                    categoryId = catId,
+                    color = color,
+                    size = 24.dp
+                )
 
                 Spacer(modifier = Modifier.width(12.dp))
 
@@ -115,9 +111,9 @@ fun WaypointDetailSheet(
             ) {
                 Column {
                     Text(
-                        text = "COORDENADAS",
+                        text = "Coordenadas",
                         color = EnduPalette.TextMuted,
-                        fontSize = 9.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                     val latStr = (waypoint.latitude * 10000.0).roundToInt() / 10000.0
@@ -133,9 +129,9 @@ fun WaypointDetailSheet(
                 if (distanceKm != null) {
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "DISTANCIA",
+                            text = "Distancia",
                             color = EnduPalette.TextMuted,
-                            fontSize = 9.sp,
+                            fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -148,7 +144,7 @@ fun WaypointDetailSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Botones de Acción Primarios
             Row(
@@ -160,7 +156,7 @@ fun WaypointDetailSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1.2f)
-                        .height(42.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.Accent)
                         .clickable {
@@ -185,21 +181,21 @@ fun WaypointDetailSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF00D4FF).copy(alpha = 0.2f))
-                        .border(1.dp, Color(0xFF00D4FF), RoundedCornerShape(10.dp))
+                        .background(EnduPalette.AccentBlue.copy(alpha = 0.2f))
+                        .border(1.dp, EnduPalette.AccentBlue, RoundedCornerShape(10.dp))
                         .clickable {
                             onAddStop()
                             onClose()
                         }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ZoomPlusIcon(color = Color(0xFF00D4FF), size = 12.dp)
-                        Spacer(modifier = Modifier.width(5.dp))
+                        ZoomPlusIcon(color = EnduPalette.AccentBlue, size = 12.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Añadir Parada",
-                            color = Color(0xFF00D4FF),
+                            text = "Añadir parada",
+                            color = EnduPalette.AccentBlue,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -219,14 +215,14 @@ fun WaypointDetailSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(EnduPalette.SurfaceHigh)
                         .clickable { onEdit() }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         EditPencilIcon(color = EnduPalette.TextPrimary, size = 13.dp)
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Editar",
                             color = EnduPalette.TextPrimary,
@@ -241,7 +237,7 @@ fun WaypointDetailSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(EnduPalette.Danger.copy(alpha = 0.15f))
                         .clickable {

@@ -35,7 +35,7 @@ fun PlaceSearchSheet(
     riderCoord: GeoCoord?,
     routes: List<GPXRoute> = emptyList(),
     waypoints: List<GPXWaypoint> = emptyList(),
-    title: String = "Buscar Destino",
+    title: String = "Buscar destino",
     hasActiveRoute: Boolean = false,
     isSearchingForStop: Boolean = false,
     selectedProfile: RouteTerrainProfile = RouteTerrainProfile.ROAD_FAST,
@@ -104,11 +104,11 @@ fun PlaceSearchSheet(
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             // Barra superior con título y botón Cerrar
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -123,7 +123,7 @@ fun PlaceSearchSheet(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(32.dp)
-                            .clip(RoundedCornerShape(9.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.SurfaceHigh)
                             .clickable { onClose() }
                     ) {
@@ -199,24 +199,24 @@ fun PlaceSearchSheet(
                     text = errorMessage!!,
                     color = EnduPalette.TextMuted,
                     fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 10.dp, start = 4.dp)
+                    modifier = Modifier.padding(top = 8.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             if (showTerrainSelector && !isSearchingForStop) {
                 Text(
-                    text = "Tipo de camino al pulsar Ir:",
+                    text = "Perfil de ruta",
                     color = EnduPalette.TextMuted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(bottom = 5.dp, start = 2.dp)
+                    modifier = Modifier.padding(bottom = 4.dp)
                 )
                 TerrainProfileSelectorRow(
                     selectedProfile = selectedProfile,
                     onSelectProfile = onSelectProfile,
-                    modifier = Modifier.padding(bottom = 10.dp)
+                    modifier = Modifier.padding(bottom = 12.dp)
                 )
             }
 
@@ -230,33 +230,18 @@ fun PlaceSearchSheet(
                     .clickable {
                         onPickOnMap()
                     }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(EnduPalette.Accent.copy(alpha = 0.18f))
-                ) {
-                    MapPinTargetIcon(color = EnduPalette.Accent, size = 16.dp)
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Seleccionar ubicación en el mapa",
-                        color = EnduPalette.TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Fija el punto con la mira interactiva",
-                        color = EnduPalette.TextMuted,
-                        fontSize = 11.sp
-                    )
-                }
-                ChevronRightIcon(color = EnduPalette.Accent, size = 15.dp)
+                MapPinTargetIcon(color = EnduPalette.Accent, size = 16.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Seleccionar ubicación en el mapa",
+                    color = EnduPalette.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             if (showTerrainSelector && !isSearchingForStop) {
@@ -268,33 +253,24 @@ fun PlaceSearchSheet(
                         .background(EnduPalette.Surface)
                         .border(1.dp, EnduPalette.Outline, RoundedCornerShape(12.dp))
                         .clickable { onOpenRouteGenerator() }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(EnduPalette.SurfaceHigh)
-                    ) {
-                        LoopRouteIcon(color = EnduPalette.Accent, size = 16.dp)
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    LoopRouteIcon(color = EnduPalette.Accent, size = 16.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Generador de Rutas / Loop Circular",
+                            text = "Generador de rutas",
                             color = EnduPalette.TextPrimary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Elige A→B o bucle por km con dificultad Trail/Enduro",
+                            text = "Ruta A→B o bucle Trail/Enduro",
                             color = EnduPalette.TextMuted,
                             fontSize = 11.sp
                         )
                     }
-                    ChevronRightIcon(color = EnduPalette.TextMuted, size = 15.dp)
                 }
             }
 
@@ -320,11 +296,11 @@ fun PlaceSearchSheet(
                                     onClose()
                                 }
                             }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         QuickPinIcon(color = EnduPalette.TextSecondary, size = 16.dp)
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = item.title,
@@ -365,7 +341,7 @@ fun PlaceSearchSheet(
                                         onAddIntermediateStop(item)
                                         onClose()
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
                             ) {
                                 PlusAddIcon(color = Color(0xFF00D4FF), size = 11.dp)
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -386,7 +362,7 @@ fun PlaceSearchSheet(
                                         onSelectDestination(item)
                                         onClose()
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
                             ) {
                                 FlagDestinationIcon(color = Color.White, size = 11.dp)
                                 Spacer(modifier = Modifier.width(4.dp))
