@@ -29,9 +29,9 @@ enum class HudButtonSlot(val label: String, val shortLabel: String) {
 @Serializable
 enum class HudLayoutPreset(val title: String, val subtitle: String) {
     BALANCED("Equilibrado", "Abajo: REC, Tracks, Grupo, Moto · Derecha: Mapa y Puntos"),
-    MINIMAL_BAR("Barra Minimalista", "Abajo: Tracks, Grupo, Moto · Derecha: REC, Puntos y Mapa"),
-    CLASSIC_FULL("Barra Completa", "Abajo: REC, Tracks, Crear Ruta, Puntos, Grupo, Moto"),
-    LEFT_HAND("Controles a la Izquierda", "Izquierda: Brújula, Zoom, REC, Puntos · Abajo: Tracks, Grupo, Moto")
+    MINIMAL_BAR("Barra minimalista", "Abajo: Tracks, Grupo, Moto · Derecha: REC, Puntos y Mapa"),
+    CLASSIC_FULL("Barra completa", "Abajo: REC, Tracks, Crear ruta, Puntos, Grupo, Moto"),
+    LEFT_HAND("Controles a la izquierda", "Izquierda: Brújula, Zoom, REC, Puntos · Abajo: Tracks, Grupo, Moto")
 }
 
 @Serializable
@@ -112,11 +112,11 @@ data class AppAccentPreset(
 
 val APP_ACCENT_PRESETS: List<AppAccentPreset> = listOf(
     AppAccentPreset("blue", "Azul EnduLink", "Predeterminado", 0xFF0A84FFL),
-    AppAccentPreset("cyan", "Cian Rally", "Máximo contraste al sol", 0xFF00C2FFL),
-    AppAccentPreset("orange", "Naranja Trail", "Enduro clásico", 0xFFFF6B00L),
-    AppAccentPreset("green", "Verde Volt", "Visibilidad diurna", 0xFF00E676L),
-    AppAccentPreset("red", "Rojo Racing", "Deportivo intenso", 0xFFFF3B30L),
-    AppAccentPreset("purple", "Morado", "Alta nitidez nocturna", 0xFFA855F7L)
+    AppAccentPreset("cyan", "Cian Rally", "", 0xFF00C2FFL),
+    AppAccentPreset("orange", "Naranja Trail", "", 0xFFFF6B00L),
+    AppAccentPreset("green", "Verde Volt", "", 0xFF00E676L),
+    AppAccentPreset("red", "Rojo Racing", "", 0xFFFF3B30L),
+    AppAccentPreset("purple", "Morado", "", 0xFFA855F7L)
 )
 
 fun normalizeAccentArgb(argb: Long): Long {

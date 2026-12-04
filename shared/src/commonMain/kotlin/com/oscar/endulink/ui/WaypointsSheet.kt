@@ -63,7 +63,7 @@ fun WaypointsSheet(
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             // Cabecera
             Row(
@@ -73,7 +73,7 @@ fun WaypointsSheet(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Mis Waypoints",
+                        text = "Mis waypoints",
                         color = EnduPalette.TextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
@@ -82,12 +82,12 @@ fun WaypointsSheet(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF00D4FF).copy(alpha = 0.2f))
+                            .background(EnduPalette.AccentBlue.copy(alpha = 0.2f))
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = "${waypoints.size}",
-                            color = Color(0xFF00D4FF),
+                            color = EnduPalette.AccentBlue,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -102,13 +102,13 @@ fun WaypointsSheet(
                             .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.Accent)
                             .clickable { onPickWaypointOnMap() }
-                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             MapPinTargetIcon(color = EnduPalette.OnAccent, size = 12.dp)
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "En mapa",
+                                text = "Marcar en mapa",
                                 color = EnduPalette.OnAccent,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -116,7 +116,7 @@ fun WaypointsSheet(
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     // Botón Añadir en mi GPS
                     Box(
@@ -125,17 +125,17 @@ fun WaypointsSheet(
                             .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.SurfaceHigh)
                             .clickable { onAddNewWaypoint() }
-                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Mi GPS",
+                            text = "En mi GPS",
                             color = EnduPalette.TextPrimary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     Text(
                         text = "Cerrar",
@@ -197,10 +197,10 @@ fun WaypointsSheet(
                     val isAll = selectedCategoryFilter == null
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(if (isAll) EnduPalette.Accent else EnduPalette.Surface)
                             .clickable { selectedCategoryFilter = null }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "Todos",
@@ -214,20 +214,24 @@ fun WaypointsSheet(
                     val isSelected = selectedCategoryFilter == cat.id
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(if (isSelected) cat.color.copy(alpha = 0.25f) else EnduPalette.Surface)
                             .border(
                                 width = 1.dp,
                                 color = if (isSelected) cat.color else EnduPalette.Outline,
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(8.dp)
                             )
                             .clickable {
                                 selectedCategoryFilter = if (isSelected) null else cat.id
                             }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = cat.icon, fontSize = 12.sp)
+                        WaypointCategoryIcon(
+                            categoryId = cat.id,
+                            color = if (isSelected) cat.color else EnduPalette.TextSecondary,
+                            size = 12.dp
+                        )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = cat.title,
@@ -239,7 +243,7 @@ fun WaypointsSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Lista de Waypoints
             if (sortedAndFiltered.isEmpty()) {
@@ -248,22 +252,22 @@ fun WaypointsSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = "📍", fontSize = 36.sp)
-                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (waypoints.isEmpty()) "No tienes waypoints guardados" else "No se encontraron coincidencias",
                             color = EnduPalette.TextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Mantén pulsado en cualquier punto del mapa para guardar un waypoint con su ubicación exacta.",
-                            color = EnduPalette.TextMuted,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 30.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
+                        if (waypoints.isEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Mantén pulsado en el mapa para guardar uno.",
+                                color = EnduPalette.TextMuted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 32.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
                     }
                 }
             } else {
@@ -272,14 +276,15 @@ fun WaypointsSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(sortedAndFiltered, key = { it.id }) { wpt ->
-                        val (catTitle, icon, color) = when (wpt.symbol?.lowercase()) {
-                            "gate" -> Triple("Cancela / Valla", "🚪", Color(0xFFFF9800))
-                            "rock" -> Triple("Paso Difícil", "🪨", Color(0xFFFF5722))
-                            "water" -> Triple("Fuente / Agua", "💧", Color(0xFF00E5FF))
-                            "danger" -> Triple("Peligro", "⚠️", Color(0xFFFF1744))
-                            "fuel" -> Triple("Gasolinera", "⛽", Color(0xFF00E676))
-                            "camp" -> Triple("Mirador / Camp", "🏕️", Color(0xFFAB47BC))
-                            else -> Triple("Punto", "📍", Color(0xFFFFC107))
+                        val catId = wpt.symbol?.lowercase() ?: "flag"
+                        val (catTitle, color) = when (catId) {
+                            "gate" -> "Cancela" to Color(0xFFFF9800)
+                            "rock" -> "Paso difícil" to Color(0xFFFF5722)
+                            "water" -> "Agua / fuente" to Color(0xFF00E5FF)
+                            "danger" -> "Peligro" to Color(0xFFFF1744)
+                            "fuel" -> "Gasolina" to Color(0xFF00E676)
+                            "camp" -> "Mirador" to Color(0xFFAB47BC)
+                            else -> "Punto" to Color(0xFFFFC107)
                         }
 
                         val distanceStr = riderCoord?.let {
@@ -299,16 +304,11 @@ fun WaypointsSheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(color.copy(alpha = 0.2f))
-                                        .border(1.dp, color, CircleShape)
-                                ) {
-                                    Text(text = icon, fontSize = 16.sp)
-                                }
+                                WaypointCategoryIcon(
+                                    categoryId = catId,
+                                    color = color,
+                                    size = 20.dp
+                                )
 
                                 Spacer(modifier = Modifier.width(10.dp))
 
@@ -320,10 +320,8 @@ fun WaypointsSheet(
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1
                                     )
-                                    val latStr = (wpt.latitude * 10000.0).roundToInt() / 10000.0
-                                    val lonStr = (wpt.longitude * 10000.0).roundToInt() / 10000.0
                                     Text(
-                                        text = "$catTitle$distanceStr ($latStr, $lonStr)",
+                                        text = "$catTitle$distanceStr",
                                         color = EnduPalette.TextMuted,
                                         fontSize = 11.sp,
                                         maxLines = 1
@@ -331,14 +329,14 @@ fun WaypointsSheet(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             // Botones de acción rápida por waypoint
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                // 1. Ver en el mapa
+                                // 1. Centrar en el mapa
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -353,12 +351,12 @@ fun WaypointsSheet(
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         EyeVisibilityIcon(visible = true, color = EnduPalette.TextPrimary, size = 14.dp)
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(text = "Ver", color = EnduPalette.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = "Centrar", color = EnduPalette.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
 
-                                // 2. Ir / Navegar
+                                // 2. Navegar
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -373,8 +371,8 @@ fun WaypointsSheet(
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         NavArrowIcon(color = EnduPalette.OnAccent, size = 12.dp)
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(text = "Ir", color = EnduPalette.OnAccent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = "Navegar", color = EnduPalette.OnAccent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
 

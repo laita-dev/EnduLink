@@ -129,7 +129,7 @@ fun GroupSheet(
                     GroupRidersIcon(color = EnduPalette.Accent, size = 18.dp)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (roomCode != null) "Grupo Activo (${members.size + 1})" else "Grupo en Ruta",
+                        text = if (roomCode != null) "Grupo activo (${members.size + 1})" else "Grupo en ruta",
                         color = EnduPalette.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
@@ -161,7 +161,7 @@ fun GroupSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
-                    .padding(14.dp),
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Banner si llegó una invitación por enlace mientras estábamos en pantalla
@@ -245,16 +245,9 @@ fun GroupSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                text = "CREAR O UNIRSE A UN GRUPO",
-                                color = EnduPalette.TextMuted,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -282,7 +275,7 @@ fun GroupSheet(
                             HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.4f))
 
                             Text(
-                                text = "Unirse con código o QR de un compañero",
+                                text = "Unirse con código o QR",
                                 color = EnduPalette.TextPrimary,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -319,7 +312,7 @@ fun GroupSheet(
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .size(56.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(EnduPalette.SurfaceHigh)
                                         .border(1.dp, EnduPalette.Outline, RoundedCornerShape(10.dp))
@@ -355,13 +348,13 @@ fun GroupSheet(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(EnduPalette.SurfaceHigh.copy(alpha = 0.7f))
                                         .clickable {
                                             onUpdateProfile(nicknameInput, selectedColor)
                                             onJoinGroup(lastCode)
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -401,8 +394,8 @@ fun GroupSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -411,56 +404,45 @@ fun GroupSheet(
                             ) {
                                 Column {
                                     Text(
-                                        text = "CÓDIGO DE SALA",
+                                        text = "Código de sala",
                                         color = EnduPalette.TextMuted,
-                                        fontSize = 10.sp,
+                                        fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
                                         text = GroupInvite.formatForDisplay(roomCode),
                                         color = EnduPalette.TextPrimary,
                                         fontSize = 24.sp,
-                                        fontWeight = FontWeight.Black,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontFamily = FontFamily.Monospace
                                     )
                                 }
 
-                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    val statusColor = when (connectionState) {
-                                        GroupConnectionState.ONLINE, GroupConnectionState.HYBRID -> EnduPalette.Success
-                                        GroupConnectionState.OFFLINE_LAN_ONLY -> Color(0xFF00E5FF)
-                                        GroupConnectionState.RECONNECTING, GroupConnectionState.CONNECTING -> EnduPalette.Warning
-                                        GroupConnectionState.DISCONNECTED -> EnduPalette.TextMuted
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                                val statusColor = when (connectionState) {
+                                    GroupConnectionState.ONLINE, GroupConnectionState.HYBRID -> EnduPalette.Success
+                                    GroupConnectionState.OFFLINE_LAN_ONLY -> Color(0xFF00E5FF)
+                                    GroupConnectionState.RECONNECTING, GroupConnectionState.CONNECTING -> EnduPalette.Warning
+                                    GroupConnectionState.DISCONNECTED -> EnduPalette.TextMuted
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(statusColor.copy(alpha = 0.16f))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(statusColor.copy(alpha = 0.16f))
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(statusColor)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = connectionState.label,
-                                            color = statusColor,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(statusColor)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = buildString {
-                                            append(if (onlineConnected) "4G/5G OK" else if (config.enableOnlineSync) "Sin red 4G" else "4G desact.")
-                                            append(" · ")
-                                            append(if (lanActive) "LAN OK" else "LAN espera")
-                                        },
-                                        color = EnduPalette.TextMuted,
-                                        fontSize = 10.sp
+                                        text = connectionState.label,
+                                        color = statusColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
@@ -473,8 +455,8 @@ fun GroupSheet(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(EnduPalette.SurfaceHigh)
                                         .clickable {
                                             clipboard.setText(AnnotatedString(GroupInvite.formatForDisplay(roomCode)))
@@ -488,13 +470,13 @@ fun GroupSheet(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(if (showQrCard) EnduPalette.Accent.copy(alpha = 0.22f) else EnduPalette.SurfaceHigh)
                                         .border(
                                             1.dp,
                                             if (showQrCard) EnduPalette.Accent else Color.Transparent,
-                                            RoundedCornerShape(9.dp)
+                                            RoundedCornerShape(8.dp)
                                         )
                                         .clickable { showQrCard = !showQrCard }
                                 ) {
@@ -503,7 +485,7 @@ fun GroupSheet(
                                             color = if (showQrCard) EnduPalette.Accent else EnduPalette.TextPrimary,
                                             size = 14.dp
                                         )
-                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = if (showQrCard) "Ocultar QR" else "Ver QR",
                                             color = if (showQrCard) EnduPalette.Accent else EnduPalette.TextPrimary,
@@ -517,8 +499,8 @@ fun GroupSheet(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(EnduPalette.Accent)
                                         .clickable {
                                             val msg = GroupInvite.buildShareMessage(roomCode, config.nickname)
@@ -527,7 +509,7 @@ fun GroupSheet(
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         ShareUploadIcon(color = Color.White, size = 14.dp)
-                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text("Invitar", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
@@ -536,10 +518,11 @@ fun GroupSheet(
                             if (showQrCard) {
                                 val inviteUri = remember(roomCode) { GroupInvite.buildInviteUri(roomCode) }
                                 val qrMatrix = remember(inviteUri) { QrCodeMatrix.encode(inviteUri) }
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -554,11 +537,6 @@ fun GroupSheet(
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
-                                    Text(
-                                        text = "Escanea este QR desde el botón de cámara en otro móvil EnduLink",
-                                        color = EnduPalette.TextMuted,
-                                        fontSize = 10.5.sp
-                                    )
                                 }
                             }
                         }
@@ -571,11 +549,11 @@ fun GroupSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = "MI AVISO RÁPIDO (MÓVIL + TFT)",
+                                text = "Mi aviso rápido",
                                 color = EnduPalette.TextMuted,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -598,12 +576,12 @@ fun GroupSheet(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(36.dp)
-                                            .clip(RoundedCornerShape(9.dp))
+                                            .clip(RoundedCornerShape(8.dp))
                                             .background(if (selected) clr.copy(alpha = 0.25f) else EnduPalette.SurfaceHigh)
                                             .border(
                                                 1.2.dp,
                                                 if (selected) clr else Color.Transparent,
-                                                RoundedCornerShape(9.dp)
+                                                RoundedCornerShape(8.dp)
                                             )
                                             .clickable {
                                                 if (st == RiderStatus.RIDING) {
@@ -640,7 +618,7 @@ fun GroupSheet(
                                     onValueChange = { statusNoteInput = it.take(60) },
                                     placeholder = {
                                         Text(
-                                            "Mensaje personalizado al TFT (ej: pinchazo / paramos)",
+                                            "Mensaje al TFT (ej: pinchazo)",
                                             color = EnduPalette.TextMuted,
                                             fontSize = 11.5.sp
                                         )
@@ -659,8 +637,8 @@ fun GroupSheet(
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .height(56.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(EnduPalette.Accent)
                                         .clickable {
                                             onSetMyStatus(myStatus, statusNoteInput)
@@ -684,11 +662,11 @@ fun GroupSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "TRACK / DIRECCIÓN DEL GRUPO",
+                                text = "Track o dirección del grupo",
                                 color = EnduPalette.TextMuted,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -717,20 +695,19 @@ fun GroupSheet(
                                 }
                             } else {
                                 Text(
-                                    text = "Al poner una ruta GPX o una dirección se compartirá automáticamente aquí para el grupo.",
+                                    text = "La ruta o dirección activa se comparte aquí.",
                                     color = EnduPalette.TextMuted,
                                     fontSize = 11.sp
                                 )
                             }
 
                             if (sharedTrack != null) {
-                                val kindLabel = if (sharedTrack.isDestination) "Dirección" else "Track GPX"
                                 val originLabel = if (sharedTrack.isFromSelf) {
-                                    "Enviado por ti · $kindLabel"
+                                    "Enviado por ti"
                                 } else {
-                                    "De ${sharedTrack.senderName} · $kindLabel"
+                                    "De ${sharedTrack.senderName}"
                                 }
-                                val btnLabel = if (sharedTrack.isDestination) "Ir ahí" else "Cargar"
+                                val btnLabel = if (sharedTrack.isDestination) "Ir ahí" else "Cargar track"
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -796,7 +773,7 @@ fun GroupSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
@@ -805,7 +782,7 @@ fun GroupSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "COMPAÑEROS (${members.size})",
+                                    text = "Compañeros (${members.size})",
                                     color = EnduPalette.TextMuted,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold
@@ -871,7 +848,7 @@ fun GroupSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             TftGroupDisplaySwitches(
@@ -931,11 +908,11 @@ private fun GroupProfileCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "TU PERFIL EN EL GRUPO",
+                text = "Tu perfil",
                 color = EnduPalette.TextMuted,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold
@@ -949,7 +926,7 @@ private fun GroupProfileCard(
                 OutlinedTextField(
                     value = nickname,
                     onValueChange = { onNicknameChange(it.take(24)) },
-                    placeholder = { Text("Tu nombre o mote (ej: Óscar)", color = EnduPalette.TextMuted, fontSize = 13.sp) },
+                    placeholder = { Text("Nombre o mote", color = EnduPalette.TextMuted, fontSize = 13.sp) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = EnduPalette.TextPrimary,
@@ -965,7 +942,7 @@ private fun GroupProfileCard(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(56.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.SurfaceHigh)
                         .border(1.dp, EnduPalette.Outline, RoundedCornerShape(10.dp))
@@ -987,7 +964,7 @@ private fun GroupProfileCard(
                     val isSelected = (clr == selectedColor)
                     Box(
                         modifier = Modifier
-                            .size(if (isSelected) 32.dp else 26.dp)
+                            .size(if (isSelected) 32.dp else 24.dp)
                             .clip(CircleShape)
                             .background(Color(clr.argb))
                             .border(
@@ -1018,22 +995,22 @@ private fun GroupBatteryAndNetworkCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "BATERÍA Y CONEXIÓN (GRATIS · CIFRADO E2E)",
+                text = "Batería y conexión",
                 color = EnduPalette.TextMuted,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold
             )
 
             GroupToggleRow(
-                title = "Modo Ahorro Batería",
+                title = "Modo ahorro de batería",
                 subtitle = if (config.batterySaverMode) {
-                    "Envía cada 10 s en ruta / 45 s parado (máxima autonomía)"
+                    "Envía cada 10 s en ruta / 45 s parado"
                 } else {
-                    "Envía cada 4 s en ruta / 25 s parado (socket único eficiente)"
+                    "Envía cada 4 s en ruta / 25 s parado"
                 },
                 checked = config.batterySaverMode,
                 onCheckedChange = {
@@ -1042,7 +1019,7 @@ private fun GroupBatteryAndNetworkCard(
             )
 
             GroupToggleRow(
-                title = "Online 4G/5G (Alcance ilimitado)",
+                title = "Online 4G/5G",
                 subtitle = "Funciona simultáneamente mientras proyectas al TFT de la moto",
                 checked = config.enableOnlineSync,
                 onCheckedChange = {
@@ -1051,8 +1028,8 @@ private fun GroupBatteryAndNetworkCard(
             )
 
             GroupToggleRow(
-                title = "Offline sin Internet (Wi-Fi Local / Hotspot)",
-                subtitle = "Sincroniza sin cobertura en un Wi-Fi común o Punto de Acceso (sin usar TFT a la vez)",
+                title = "Offline sin Internet (Wi-Fi local / hotspot)",
+                subtitle = "Sincroniza en Wi-Fi local sin cobertura ni TFT activo",
                 checked = config.enableOfflineLanSync,
                 onCheckedChange = {
                     onApplySettings(config.batterySaverMode, config.enableOnlineSync, it, customBrokerInput)
@@ -1060,7 +1037,7 @@ private fun GroupBatteryAndNetworkCard(
             )
 
             Text(
-                text = if (showAdvancedBroker) "Ocultar servidor personalizado ▲" else "Servidor MQTT WSS personalizado (opcional) ▼",
+                text = if (showAdvancedBroker) "Ocultar servidor personalizado" else "Servidor MQTT WSS personalizado (opcional)",
                 color = EnduPalette.TextSecondary,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1093,10 +1070,10 @@ private fun GroupBatteryAndNetworkCard(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(9.dp))
+                            .height(56.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.SurfaceHigh)
-                            .border(1.dp, EnduPalette.Outline, RoundedCornerShape(9.dp))
+                            .border(1.dp, EnduPalette.Outline, RoundedCornerShape(8.dp))
                             .clickable {
                                 onApplySettings(
                                     config.batterySaverMode,
@@ -1139,7 +1116,7 @@ private fun GroupMemberRow(
                 if (member.status.isAlert) EnduPalette.Danger.copy(alpha = 0.75f) else Color.Transparent,
                 RoundedCornerShape(10.dp)
             )
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -1166,16 +1143,16 @@ private fun GroupMemberRow(
                         text = member.status.shortLabel,
                         color = Color.White,
                         fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
                             .background(if (member.status == RiderStatus.SOS) EnduPalette.Danger else EnduPalette.Accent)
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
             Text(
-                text = "$distLabel · ${member.speedKmh.roundToInt()} km/h · ${member.source.label} · $ageLabel",
+                text = "$distLabel · ${member.speedKmh.roundToInt()} km/h · $ageLabel",
                 color = EnduPalette.TextMuted,
                 fontSize = 10.5.sp,
                 maxLines = 1
@@ -1195,21 +1172,21 @@ private fun GroupMemberRow(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(EnduPalette.Surface)
                     .clickable { onCenter() }
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                Text("Ver", color = EnduPalette.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Centrar", color = EnduPalette.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(EnduPalette.Accent)
                     .clickable { onNavigate() }
-                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                Text("Ir", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Navegar", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1221,7 +1198,7 @@ internal fun TftGroupDisplaySwitches(
     onUpdate: (showMembers: Boolean, showNames: Boolean, showEdgeRadar: Boolean, showHudBadge: Boolean, showAlerts: Boolean) -> Unit
 ) {
     Text(
-        text = "COMPAÑEROS DE GRUPO EN PANTALLA TFT",
+        text = "Compañeros en TFT",
         color = EnduPalette.TextMuted,
         fontSize = 10.5.sp,
         fontWeight = FontWeight.Bold
@@ -1238,7 +1215,7 @@ internal fun TftGroupDisplaySwitches(
 
     GroupToggleRow(
         title = "Nombres sobre los pines",
-        subtitle = "Etiqueta corta encima de cada compañero en pantalla",
+        subtitle = "",
         checked = config.showGroupNamesOnTft,
         enabled = config.showGroupMembersOnTft,
         onCheckedChange = {
@@ -1247,7 +1224,7 @@ internal fun TftGroupDisplaySwitches(
     )
 
     GroupToggleRow(
-        title = "Radar en bordes (fuera de pantalla)",
+        title = "Radar en bordes",
         subtitle = "Flecha, iniciales y distancia cuando están lejos del encuadre",
         checked = config.showGroupEdgeRadarOnTft,
         enabled = config.showGroupMembersOnTft,
@@ -1257,7 +1234,7 @@ internal fun TftGroupDisplaySwitches(
     )
 
     GroupToggleRow(
-        title = "Contador discreto en HUD (GRP)",
+        title = "Contador en HUD (GRP)",
         subtitle = "Pastilla con el número de pilotos activos bajo la batería",
         checked = config.showGroupHudBadgeOnTft,
         onCheckedChange = {
@@ -1267,7 +1244,7 @@ internal fun TftGroupDisplaySwitches(
 
     GroupToggleRow(
         title = "Banner de alertas rápidas (SOS / Avería)",
-        subtitle = "Aviso destacado en rojo/naranja si un compañero pide ayuda",
+        subtitle = "",
         checked = config.showGroupAlertsOnTft,
         onCheckedChange = {
             onUpdate(config.showGroupMembersOnTft, config.showGroupNamesOnTft, config.showGroupEdgeRadarOnTft, config.showGroupHudBadgeOnTft, it)
@@ -1295,12 +1272,14 @@ private fun GroupToggleRow(
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Text(
-                text = subtitle,
-                color = EnduPalette.TextMuted,
-                fontSize = 10.5.sp,
-                lineHeight = 14.sp
-            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    color = EnduPalette.TextMuted,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp
+                )
+            }
         }
         Switch(
             checked = checked,

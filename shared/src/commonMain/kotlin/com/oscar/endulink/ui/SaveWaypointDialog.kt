@@ -24,19 +24,18 @@ import kotlin.math.roundToInt
 
 data class WaypointCategory(
     val id: String,
-    val icon: String,
     val title: String,
     val color: Color
 )
 
 val WAYPOINT_CATEGORIES = listOf(
-    WaypointCategory("gate", "🚪", "Cancela", Color(0xFFFF9800)),
-    WaypointCategory("rock", "🪨", "Paso Difícil", Color(0xFFFF5722)),
-    WaypointCategory("water", "💧", "Agua / Fuente", Color(0xFF00E5FF)),
-    WaypointCategory("danger", "⚠️", "Peligro", Color(0xFFFF1744)),
-    WaypointCategory("fuel", "⛽", "Gasolina", Color(0xFF00E676)),
-    WaypointCategory("camp", "🏕️", "Mirador", Color(0xFFAB47BC)),
-    WaypointCategory("flag", "📍", "Punto General", Color(0xFFFFC107))
+    WaypointCategory("gate", "Cancela", Color(0xFFFF9800)),
+    WaypointCategory("rock", "Paso difícil", Color(0xFFFF5722)),
+    WaypointCategory("water", "Agua / fuente", Color(0xFF00E5FF)),
+    WaypointCategory("danger", "Peligro", Color(0xFFFF1744)),
+    WaypointCategory("fuel", "Gasolina", Color(0xFF00E676)),
+    WaypointCategory("camp", "Mirador", Color(0xFFAB47BC)),
+    WaypointCategory("flag", "Punto general", Color(0xFFFFC107))
 )
 
 @Composable
@@ -74,7 +73,7 @@ fun SaveWaypointDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Guardar Waypoint",
+                    text = "Guardar waypoint",
                     color = EnduPalette.TextPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
@@ -88,13 +87,13 @@ fun SaveWaypointDialog(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Selector de Categoría (Chips horizontales)
             Text(
-                text = "TIPO DE WAYPOINT",
+                text = "Tipo de waypoint",
                 color = EnduPalette.TextMuted,
-                fontSize = 10.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -107,19 +106,23 @@ fun SaveWaypointDialog(
                     val isSelected = cat.id.equals(selectedSymbol, ignoreCase = true)
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(if (isSelected) cat.color.copy(alpha = 0.25f) else EnduPalette.SurfaceHigh)
                             .border(
                                 width = if (isSelected) 1.5.dp else 1.dp,
                                 color = if (isSelected) cat.color else EnduPalette.Outline,
-                                shape = RoundedCornerShape(20.dp)
+                                shape = RoundedCornerShape(8.dp)
                             )
                             .clickable { selectedSymbol = cat.id }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = cat.icon, fontSize = 14.sp)
-                        Spacer(modifier = Modifier.width(5.dp))
+                        WaypointCategoryIcon(
+                            categoryId = cat.id,
+                            color = if (isSelected) cat.color else EnduPalette.TextSecondary,
+                            size = 14.dp
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = cat.title,
                             color = if (isSelected) cat.color else EnduPalette.TextPrimary,
@@ -134,9 +137,9 @@ fun SaveWaypointDialog(
 
             // Campo de Nombre
             Text(
-                text = "NOMBRE DEL PUNTO",
+                text = "Nombre",
                 color = EnduPalette.TextMuted,
-                fontSize = 10.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -144,7 +147,6 @@ fun SaveWaypointDialog(
             TextField(
                 value = name,
                 onValueChange = { name = it },
-                placeholder = { Text("Escribe un nombre identificativo...", color = EnduPalette.TextMuted, fontSize = 13.sp) },
                 singleLine = true,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = EnduPalette.SurfaceHigh,
@@ -158,15 +160,15 @@ fun SaveWaypointDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Coordenadas y selector de ubicación
             val latStr = (selectedCoord.latitude * 10000.0).roundToInt() / 10000.0
             val lonStr = (selectedCoord.longitude * 10000.0).roundToInt() / 10000.0
             Text(
-                text = "UBICACIÓN",
+                text = "Ubicación",
                 color = EnduPalette.TextMuted,
-                fontSize = 10.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -175,11 +177,11 @@ fun SaveWaypointDialog(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(EnduPalette.SurfaceHigh)
-                    .padding(10.dp),
+                    .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "📍 $latStr, $lonStr",
+                    text = "$latStr, $lonStr",
                     color = EnduPalette.TextSecondary,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold
@@ -193,15 +195,15 @@ fun SaveWaypointDialog(
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(EnduPalette.Accent.copy(alpha = 0.2f))
-                            .border(1.dp, EnduPalette.Accent.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .border(1.dp, EnduPalette.Accent.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
                             .clickable { onPickOnMap(name, selectedSymbol) }
                             .padding(horizontal = 8.dp)
                     ) {
                         MapPinTargetIcon(color = EnduPalette.Accent, size = 13.dp)
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Elegir en mapa",
                             color = EnduPalette.Accent,
@@ -216,10 +218,10 @@ fun SaveWaypointDialog(
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(EnduPalette.Surface)
-                                .border(1.dp, EnduPalette.Outline, RoundedCornerShape(8.dp))
+                                .border(1.dp, EnduPalette.Outline, RoundedCornerShape(10.dp))
                                 .clickable { selectedCoord = riderCoord }
                                 .padding(horizontal = 8.dp)
                         ) {
@@ -234,7 +236,7 @@ fun SaveWaypointDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Botones Cancelar y Guardar
             Row(
@@ -272,7 +274,7 @@ fun SaveWaypointDialog(
                         }
                 ) {
                     Text(
-                        text = "✓ Guardar Waypoint",
+                        text = "Guardar waypoint",
                         color = EnduPalette.OnAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold

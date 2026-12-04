@@ -695,9 +695,9 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     var onScanned: ((String) -> Void)?
     var onManualFallback: (() -> Void)?
     var onError: ((String) -> Void)?
-    var scannerTitle: String = "Escanear QR Moto"
+    var scannerTitle: String = "Escanear QR moto"
     var scannerHint: String = "Apunta la cámara al código QR de la pantalla TFT de tu moto"
-    var manualButtonTitle: String = "Introducir o pegar QR manualmente"
+    var manualButtonTitle: String = "Introducir QR manualmente"
 
     private let captureSession = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "com.oscar.endulink.qrscanner.session")
@@ -842,7 +842,7 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
                 borderColor: UIColor.white.withAlphaComponent(0.2),
                 cornerRadius: 16,
                 fontSize: 13,
-                insets: NSDirectionalEdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 14)
+                insets: NSDirectionalEdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14)
             )
         )
         closeButton.translatesAutoresizingMaskIntoConstraints = false
@@ -862,7 +862,7 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
             borderColor: UIColor.white.withAlphaComponent(0.2),
             cornerRadius: 16,
             fontSize: 12,
-            insets: NSDirectionalEdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)
+            insets: NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
         )
         torchButton.translatesAutoresizingMaskIntoConstraints = false
         torchButton.isHidden = true
@@ -910,7 +910,7 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
             manualButton.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -24),
             manualButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
 
-            hintLabel.bottomAnchor.constraint(equalTo: manualButton.topAnchor, constant: -14),
+            hintLabel.bottomAnchor.constraint(equalTo: manualButton.topAnchor, constant: -12),
             hintLabel.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 24),
             hintLabel.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -24),
         ])
@@ -1007,13 +1007,13 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
                 guard let self = self else { return }
                 let accent = self.currentAccentColor
                 self.torchButton.configuration = self.makePillConfiguration(
-                    title: enabled ? "Linterna ON" : "Linterna",
+                    title: enabled ? "Linterna activa" : "Linterna",
                     foregroundColor: enabled ? self.currentOnAccentColor : .white,
                     backgroundColor: enabled ? accent : UIColor.black.withAlphaComponent(0.6),
                     borderColor: enabled ? accent : UIColor.white.withAlphaComponent(0.2),
                     cornerRadius: 16,
                     fontSize: 12,
-                    insets: NSDirectionalEdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)
+                    insets: NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
                 )
             }
         } catch {}
@@ -1168,7 +1168,7 @@ final class IosQrScannerBridgeImpl: NSObject, IosQrScannerBridge {
                     IosWifiBridgeImpl.recordAssociatedBikeSsid(cleanSsid)
                     callback.onWifiConnectResult(
                         success: true,
-                        message: "Conectado automáticamente al Wi-Fi de la moto (\(cleanSsid))"
+                        message: "Conectado al Wi-Fi de la moto (\(cleanSsid))"
                     )
                 }
             }

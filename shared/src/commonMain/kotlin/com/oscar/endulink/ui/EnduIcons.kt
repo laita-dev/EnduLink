@@ -1467,6 +1467,75 @@ fun BugReportIcon(
     }
 }
 
+@Composable
+fun FuelPumpIcon(
+    color: Color = EnduPalette.TextPrimary,
+    modifier: Modifier = Modifier,
+    size: Dp = 16.dp
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val strokeW = 1.6f.dp.toPx()
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.18f, h * 0.20f),
+            size = Size(w * 0.44f, h * 0.66f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+            style = Stroke(width = strokeW)
+        )
+        drawLine(color, Offset(w * 0.26f, h * 0.44f), Offset(w * 0.54f, h * 0.44f), strokeW * 0.9f, StrokeCap.Round)
+        val hose = Path().apply {
+            moveTo(w * 0.62f, h * 0.38f)
+            lineTo(w * 0.78f, h * 0.38f)
+            lineTo(w * 0.78f, h * 0.72f)
+            quadraticTo(w * 0.78f, h * 0.82f, w * 0.70f, h * 0.82f)
+            lineTo(w * 0.62f, h * 0.82f)
+        }
+        drawPath(hose, color, style = Stroke(strokeW * 0.9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+fun CampTentIcon(
+    color: Color = EnduPalette.TextPrimary,
+    modifier: Modifier = Modifier,
+    size: Dp = 16.dp
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val strokeW = 1.6f.dp.toPx()
+        val tent = Path().apply {
+            moveTo(w * 0.12f, h * 0.82f)
+            lineTo(w * 0.50f, h * 0.20f)
+            lineTo(w * 0.88f, h * 0.82f)
+            close()
+        }
+        drawPath(tent, color, style = Stroke(strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawLine(color, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.38f, h * 0.82f), strokeW * 0.85f, StrokeCap.Round)
+        drawLine(color, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.62f, h * 0.82f), strokeW * 0.85f, StrokeCap.Round)
+    }
+}
+
+@Composable
+fun WaypointCategoryIcon(
+    categoryId: String,
+    color: Color = EnduPalette.TextPrimary,
+    modifier: Modifier = Modifier,
+    size: Dp = 16.dp
+) {
+    when (categoryId) {
+        "gate" -> GateBarrierIcon(color = color, modifier = modifier, size = size)
+        "rock" -> EnduroMountainIcon(color = color, modifier = modifier, size = size)
+        "water" -> WaterDropIcon(color = color, modifier = modifier, size = size)
+        "danger" -> WarningTriangleIcon(color = color, modifier = modifier, size = size)
+        "fuel" -> FuelPumpIcon(color = color, modifier = modifier, size = size)
+        "camp" -> CampTentIcon(color = color, modifier = modifier, size = size)
+        else -> QuickPinIcon(color = color, modifier = modifier, size = size)
+    }
+}
+
 
 
 

@@ -141,7 +141,7 @@ fun BikeConnectionSheet(
         )
         state == BikeState.GREETED -> Triple(
             EnduPalette.Accent,
-            "Pantalla detectada · Negociando",
+            "Pantalla detectada, negociando",
             "Sesión establecida"
         )
         state == BikeState.LISTENING -> Triple(
@@ -186,11 +186,11 @@ fun BikeConnectionSheet(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clickable { onClose() }
-                        .padding(4.dp)
+                        .padding(vertical = 4.dp)
                 )
 
                 Text(
-                    text = "Enviar a Pantalla de Moto",
+                    text = "Enviar a pantalla de moto",
                     color = EnduPalette.TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
@@ -201,10 +201,8 @@ fun BikeConnectionSheet(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { showLogsDialog = true }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .padding(vertical = 4.dp)
                 ) {
-                    Text(text = "📄", fontSize = 13.sp)
-                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = "Registro",
                         color = EnduPalette.TextPrimary,
@@ -223,8 +221,8 @@ fun BikeConnectionSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
 
                 // ------------------------------------------
@@ -242,7 +240,7 @@ fun BikeConnectionSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
@@ -306,7 +304,7 @@ fun BikeConnectionSheet(
                                         .background(EnduPalette.Accent.copy(alpha = 0.18f))
                                         .border(1.dp, EnduPalette.Accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                                         .clickable { launchQrScanner() }
-                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     QrScannerIcon(color = EnduPalette.Accent, size = 14.dp)
                                     Text(
@@ -378,23 +376,16 @@ fun BikeConnectionSheet(
                                     if (isRunning) onStopStream() else onStartStream()
                                 }
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = if (isRunning) "⏹️" else "📡",
-                                    fontSize = 14.sp
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (isRunning) "Detener envío a la moto" else "Conectar y enviar mapa",
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            Text(
+                                text = if (isRunning) "Detener envío a la moto" else "Conectar y enviar mapa",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
 
                         Text(
-                            text = "El mapa enviado a la moto va siempre centrado en tu GPS (puedes mover libremente el mapa del teléfono o bloquear la pantalla en el bolsillo).",
+                            text = "El mapa de la moto sigue tu GPS aunque muevas el del teléfono o bloquees la pantalla.",
                             color = EnduPalette.TextMuted,
                             fontSize = 10.5.sp,
                             lineHeight = 14.sp
@@ -417,11 +408,11 @@ fun BikeConnectionSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "AJUSTES INDEPENDIENTES EN LA PANTALLA DE LA MOTO",
+                            text = "AJUSTES EN PANTALLA MOTO",
                             color = EnduPalette.TextMuted,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold
@@ -430,7 +421,7 @@ fun BikeConnectionSheet(
                         // Fila con Preview y Controles de Zoom/Orientación/Tamaño
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             // 1. VISTA PREVIA (Aspect ratio 592 / 816)
                             Box(
@@ -520,7 +511,7 @@ fun BikeConnectionSheet(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     val isNorth = (config.orientation == "north")
                                     val isHeading = (config.orientation == "heading")
@@ -535,7 +526,7 @@ fun BikeConnectionSheet(
                                             .clickable { onSetOrientation("north") }
                                     ) {
                                         Text(
-                                            text = "🧭 Norte",
+                                            text = "Norte",
                                             color = if (isNorth) Color.White else EnduPalette.TextPrimary,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold
@@ -552,7 +543,7 @@ fun BikeConnectionSheet(
                                             .clickable { onSetOrientation("heading") }
                                     ) {
                                         Text(
-                                            text = "▲ Rumbo",
+                                            text = "Rumbo",
                                             color = if (isHeading) Color.White else EnduPalette.TextPrimary,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold
@@ -570,7 +561,7 @@ fun BikeConnectionSheet(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     val options = listOf(
                                         Triple("Peq", 1.10, abs(config.tileMagnification - 1.10) < 0.12),
@@ -633,7 +624,7 @@ fun BikeConnectionSheet(
                                                 RoundedCornerShape(6.dp)
                                             )
                                             .clickable { onSetBitrate(br) }
-                                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                                            .padding(horizontal = 8.dp, vertical = 6.dp)
                                     ) {
                                         Text(
                                             text = label,
@@ -734,7 +725,7 @@ fun BikeConnectionSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Auto-Zoom dinámico por velocidad",
+                                    text = "Auto-zoom dinámico por velocidad",
                                     color = EnduPalette.TextPrimary,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
@@ -930,13 +921,13 @@ fun BikeConnectionSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
-                                    text = "Advertencia si te sales del GPX",
+                                    text = "Aviso fuera de GPX",
                                     color = EnduPalette.TextPrimary,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Muestra aviso en el móvil y TFT cuando te desvías del track GPX activo",
+                                    text = "Avisa en móvil y TFT al salir del track",
                                     color = EnduPalette.TextMuted,
                                     fontSize = 10.5.sp,
                                     lineHeight = 14.sp
@@ -971,8 +962,8 @@ fun BikeConnectionSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
                             text = "RED WI-FI DE LA PANTALLA",
@@ -1063,7 +1054,7 @@ fun BikeConnectionSheet(
                                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                                         ) {
                                             Text(
-                                                text = if (copiedPassword) "✓ Copiada" else "Copiar clave",
+                                                text = if (copiedPassword) "Copiada" else "Copiar clave",
                                                 color = if (copiedPassword) EnduPalette.Success else EnduPalette.Accent,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold
@@ -1173,7 +1164,7 @@ fun BikeConnectionSheet(
                                     .padding(end = 8.dp)
                             ) {
                                 Text(
-                                    text = "Aceptar conexión de simulador en red local",
+                                    text = "Simulador en red local",
                                     color = EnduPalette.TextMuted,
                                     fontSize = 11.5.sp
                                 )
@@ -1214,7 +1205,7 @@ fun BikeConnectionSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Registro de Transmisión",
+                        text = "Registro de transmisión",
                         color = EnduPalette.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
@@ -1475,12 +1466,6 @@ private fun TftWaypointsDisplaySwitches(
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = "Etiqueta con el nombre encima de cada chincheta en el TFT",
-                        color = EnduPalette.TextMuted,
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp
-                    )
                 }
                 Switch(
                     checked = config.showWaypointLabelsOnTft,
@@ -1509,9 +1494,9 @@ private fun TftPhoneNotificationSettings(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = if (showSystemAccess) {
-                "NOTIFICACIONES DEL MÓVIL EN PANTALLA TFT"
+                "NOTIFICACIONES EN PANTALLA TFT"
             } else {
-                "AVISOS Y NOTIFICACIONES EN PANTALLA TFT"
+                "AVISOS EN PANTALLA TFT"
             },
             color = EnduPalette.TextMuted,
             fontSize = 10.5.sp,
@@ -1536,9 +1521,9 @@ private fun TftPhoneNotificationSettings(
                 )
                 Text(
                     text = if (showSystemAccess) {
-                        "WhatsApp, llamadas, Telegram, SMS y avisos durante unos segundos"
+                        "WhatsApp, llamadas, Telegram, SMS y avisos"
                     } else {
-                        "Alertas de grupo, rutas compartidas y avisos de la app durante unos segundos"
+                        "Alertas de grupo, rutas compartidas y avisos de la app"
                     },
                     color = EnduPalette.TextMuted,
                     fontSize = 10.5.sp,
@@ -1569,7 +1554,7 @@ private fun TftPhoneNotificationSettings(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(4, 6, 10).forEach { seconds ->
                         val selected = (config.tftNotificationDurationSeconds == seconds)
                         Box(
@@ -1583,7 +1568,7 @@ private fun TftPhoneNotificationSettings(
                                     RoundedCornerShape(6.dp)
                                 )
                                 .clickable { onUpdate(config.showPhoneNotificationsOnTft, seconds) }
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "$seconds s",
@@ -1601,15 +1586,15 @@ private fun TftPhoneNotificationSettings(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(9.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.Success.copy(alpha = 0.14f))
-                            .border(1.dp, EnduPalette.Success.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                            .border(1.dp, EnduPalette.Success.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "✓ Permiso de lectura de notificaciones activo",
+                            text = "Permiso de lectura de notificaciones activo",
                             color = EnduPalette.Success,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -1618,10 +1603,10 @@ private fun TftPhoneNotificationSettings(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(EnduPalette.SurfaceHigh)
                                 .clickable { onTestNotification() }
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "Probar en TFT",
@@ -1638,7 +1623,7 @@ private fun TftPhoneNotificationSettings(
                             .clip(RoundedCornerShape(10.dp))
                             .background(EnduPalette.Warning.copy(alpha = 0.12f))
                             .border(1.dp, EnduPalette.Warning.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                            .padding(10.dp),
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
@@ -1658,7 +1643,7 @@ private fun TftPhoneNotificationSettings(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(EnduPalette.Accent)
                                     .clickable { onOpenAccessSettings() }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
                             ) {
                                 Text(
                                     text = "Activar permiso de notificaciones",
@@ -1673,7 +1658,7 @@ private fun TftPhoneNotificationSettings(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(EnduPalette.SurfaceHigh)
                                     .clickable { onTestNotification() }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
                             ) {
                                 Text(
                                     text = "Probar en TFT",
@@ -1688,19 +1673,13 @@ private fun TftPhoneNotificationSettings(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Avisos de grupo y notificaciones recibidas por la app.",
-                        color = EnduPalette.TextMuted,
-                        fontSize = 10.5.sp,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    )
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.SurfaceHigh)
                             .clickable { onTestNotification() }
                             .padding(horizontal = 10.dp, vertical = 6.dp)

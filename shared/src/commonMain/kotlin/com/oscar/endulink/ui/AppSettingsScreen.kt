@@ -85,19 +85,19 @@ fun AppSettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "← Volver",
+                    text = "Volver",
                     color = EnduPalette.Accent,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onClose() }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .padding(vertical = 4.dp)
                 )
 
                 Text(
@@ -115,7 +115,7 @@ fun AppSettingsScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onResetSettings() }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .padding(vertical = 4.dp)
                 )
             }
 
@@ -125,8 +125,8 @@ fun AppSettingsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-                    .padding(bottom = 10.dp),
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -167,10 +167,10 @@ fun AppSettingsScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (showSystemDot) {
-                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Box(
                                         modifier = Modifier
-                                            .size(7.dp)
+                                            .size(8.dp)
                                             .clip(CircleShape)
                                             .background(dotColor)
                                     )
@@ -196,8 +196,8 @@ fun AppSettingsScreen(
                     modifier = Modifier
                         .widthIn(max = 680.dp)
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     when (selectedTab) {
                         SettingsTab.DISPLAY -> {
@@ -255,7 +255,7 @@ fun AppSettingsScreen(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(EnduPalette.SurfaceHigh)
                                         .clickable { onOpenOfflineMaps() }
-                                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                                        .padding(12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -284,7 +284,7 @@ fun AppSettingsScreen(
                                         }
                                     }
                                     Text(
-                                        text = "Abrir →",
+                                        text = "Abrir",
                                         color = EnduPalette.Accent,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -414,7 +414,7 @@ private fun DisplayAndLegibilitySection(
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "Tamaño de datos en pantalla TFT (Moto)",
+                text = "Tamaño de datos TFT",
                 color = EnduPalette.TextPrimary,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold
@@ -465,11 +465,6 @@ private fun DisplayAndLegibilitySection(
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Text(
-                text = "Evita que el móvil se apague si lo llevas en soporte de manillar",
-                color = EnduPalette.TextMuted,
-                fontSize = 11.sp
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -505,15 +500,10 @@ private fun RouteProgressAndSlopesSection(
     SettingsSectionCard(title = "PROGRESO DE RUTA Y PENDIENTES") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Formato de progreso del track GPX",
+                text = "Formato de progreso GPX",
                 color = EnduPalette.TextPrimary,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Elige entre la vista clásica compacta o la barra completa en el móvil y en el TFT",
-                color = EnduPalette.TextMuted,
-                fontSize = 11.sp
             )
 
             RouteProgressFormat.entries.forEach { fmt ->
@@ -531,8 +521,8 @@ private fun RouteProgressAndSlopesSection(
                             shape = RoundedCornerShape(10.dp)
                         )
                         .clickable { onUpdateRideSettings { it.copy(progressFormat = fmt) } }
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -547,7 +537,7 @@ private fun RouteProgressAndSlopesSection(
                         )
                         if (isSelected) {
                             Text(
-                                text = "Activo ✓",
+                                text = "Activo",
                                 color = EnduPalette.Accent,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -611,8 +601,8 @@ private fun DaylightAndNightSection(
 ) {
     SettingsSectionCard(title = "LUZ SOLAR Y MODO NOCHE") {
         SettingsSwitchRow(
-            title = "Modo noche gradual (móvil y TFT)",
-            subtitle = "Atenúa suavemente el brillo blanco del mapa al acercarse el anochecer sin perder nitidez",
+            title = "Modo noche gradual",
+            subtitle = "Atenúa el brillo del mapa al anochecer en móvil y TFT",
             checked = rideSettings.gradualNightModeEnabled,
             onCheckedChange = { checked ->
                 onUpdateRideSettings { it.copy(gradualNightModeEnabled = checked) }
@@ -622,7 +612,7 @@ private fun DaylightAndNightSection(
         HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
 
         SettingsSwitchRow(
-            title = "Aviso de luz restante antes del ocaso",
+            title = "Aviso antes del ocaso",
             subtitle = "Calcula la puesta de sol sin necesidad de internet y avisa en móvil y TFT",
             checked = rideSettings.showSunsetWarning,
             onCheckedChange = { checked ->
@@ -670,15 +660,10 @@ private fun GpxMapAndTrackSection(
     SettingsSectionCard(title = "TRAZA GPX Y WAYPOINTS") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "Grosor de la línea del track GPX",
+                text = "Grosor del track GPX",
                 color = EnduPalette.TextPrimary,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Aumenta el grosor para ver mejor el track bajo sol directo",
-                color = EnduPalette.TextMuted,
-                fontSize = 11.sp
             )
             val strokePresets = listOf(
                 "Fino" to 0.8f,
@@ -704,7 +689,7 @@ private fun GpxMapAndTrackSection(
         HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
 
         SettingsSwitchRow(
-            title = "Flechas de sentido en el track",
+            title = "Flechas de sentido",
             subtitle = "Dibuja chevrones blancos indicando la dirección de avance",
             checked = settings.showTrackDirectionArrows,
             onCheckedChange = { checked ->
@@ -716,7 +701,7 @@ private fun GpxMapAndTrackSection(
 
         SettingsSwitchRow(
             title = "Mostrar nombres de waypoints",
-            subtitle = "Desactívalo si un track tiene muchos puntos y prefieres ver solo las chinchetas",
+            subtitle = "",
             checked = settings.showWaypointLabelsOnMap,
             onCheckedChange = { checked ->
                 onUpdateSettings { it.copy(showWaypointLabelsOnMap = checked) }
@@ -726,7 +711,7 @@ private fun GpxMapAndTrackSection(
         HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
 
         SettingsSwitchRow(
-            title = "Aviso de salida de track GPX",
+            title = "Aviso fuera de track GPX",
             subtitle = "Muestra alerta y línea directa al track tanto en móvil como en TFT",
             checked = showGpxOffTrackWarning,
             onCheckedChange = onSetGpxOffTrackWarning
@@ -740,7 +725,7 @@ private fun GpxMapAndTrackSection(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Distancia a la que salta el aviso (subirla evita avisos en zonas con poco GPS)",
+                text = "Distancia para activar el aviso",
                 color = EnduPalette.TextMuted,
                 fontSize = 11.sp
             )
@@ -784,8 +769,8 @@ private fun LiveTypographyPreviewCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -793,7 +778,7 @@ private fun LiveTypographyPreviewCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "VISTA PREVIA EN VIVO",
+                    text = "VISTA PREVIA",
                     color = EnduPalette.Accent,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold
@@ -949,7 +934,7 @@ private fun SettingsSectionCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -977,18 +962,20 @@ private fun SettingsSwitchRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
                 text = title,
                 color = EnduPalette.TextPrimary,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Text(
-                text = subtitle,
-                color = EnduPalette.TextMuted,
-                fontSize = 11.sp
-            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    color = EnduPalette.TextMuted,
+                    fontSize = 11.sp
+                )
+            }
         }
         Switch(
             checked = checked,
@@ -1094,7 +1081,7 @@ private fun AppColorAppearanceCard(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Se aplica en tiempo real en toda la interfaz, el HUD TFT y el escáner QR",
+                    text = "Se aplica en toda la interfaz, el HUD TFT y el escáner QR",
                     color = EnduPalette.TextMuted,
                     fontSize = 11.sp
                 )
@@ -1149,7 +1136,7 @@ private fun AppColorAppearanceCard(
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .clickable { onSelectAccentArgb(preset.argb) }
-                                .padding(horizontal = 9.dp, vertical = 8.dp)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -1164,12 +1151,7 @@ private fun AppColorAppearanceCard(
                                     )
                             ) {
                                 if (isSelected) {
-                                    Text(
-                                        text = "✓",
-                                        color = checkColor,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Black
-                                    )
+                                    CheckMarkIcon(color = checkColor, size = 12.dp)
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
@@ -1181,13 +1163,15 @@ private fun AppColorAppearanceCard(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = preset.subtitle,
-                                    color = EnduPalette.TextMuted,
-                                    fontSize = 9.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (preset.subtitle.isNotBlank()) {
+                                    Text(
+                                        text = preset.subtitle,
+                                        color = EnduPalette.TextMuted,
+                                        fontSize = 9.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -1212,7 +1196,7 @@ private fun AppColorAppearanceCard(
                     .padding(vertical = 4.dp)
             ) {
                 Text(
-                    text = if (customExpanded) "▾ Color personalizado (HSV / HEX)" else "▸ Color personalizado (HSV / HEX)",
+                    text = "Color personalizado (HSV / HEX)",
                     color = if (activePreset == null) EnduPalette.Accent else EnduPalette.TextPrimary,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold
@@ -1378,7 +1362,7 @@ private fun AppColorAppearanceCard(
                             .padding(horizontal = 14.dp)
                     ) {
                         Text(
-                            text = "Botón",
+                            text = "Vista previa",
                             color = EnduPalette.OnAccent,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
@@ -1410,12 +1394,6 @@ private fun HudLayoutSettingsCard(
     onUpdateLayout: (HudButtonsLayout) -> Unit
 ) {
     SettingsSectionCard(title = "BOTONES EN PANTALLA (HUD)") {
-        Text(
-            text = "Distribuye los botones por las guías de la pantalla (Izquierda, Derecha o Barra inferior) o elige una plantilla rápida.",
-            color = EnduPalette.TextMuted,
-            fontSize = 11.sp
-        )
-
         HudLayoutMiniPreview(layout = layout)
 
         Text(
@@ -1484,12 +1462,12 @@ private fun HudLayoutSettingsCard(
 
         HudSlotConfigRow("Grabación REC", layout.recSlot, actionSlots) { onUpdateLayout(layout.copy(recSlot = it)) }
         HudSlotConfigRow("Tracks", layout.routesSlot, requiredActionSlots) { onUpdateLayout(layout.copy(routesSlot = it)) }
-        HudSlotConfigRow("Crear Ruta", layout.routeGeneratorSlot, actionSlots) { onUpdateLayout(layout.copy(routeGeneratorSlot = it)) }
-        HudSlotConfigRow("Marcador Rápido", layout.quickPinSlot, actionSlots) { onUpdateLayout(layout.copy(quickPinSlot = it)) }
-        HudSlotConfigRow("Lista de Puntos", layout.waypointsSlot, actionSlots) { onUpdateLayout(layout.copy(waypointsSlot = it)) }
-        HudSlotConfigRow("Grupo en Vivo", layout.groupSlot, actionSlots) { onUpdateLayout(layout.copy(groupSlot = it)) }
-        HudSlotConfigRow("Pantalla Moto", layout.bikeSlot, actionSlots) { onUpdateLayout(layout.copy(bikeSlot = it)) }
-        HudSlotConfigRow("Reportar Bug", layout.bugReportSlot, actionSlots) { onUpdateLayout(layout.copy(bugReportSlot = it)) }
+        HudSlotConfigRow("Crear ruta", layout.routeGeneratorSlot, actionSlots) { onUpdateLayout(layout.copy(routeGeneratorSlot = it)) }
+        HudSlotConfigRow("Marcador rápido", layout.quickPinSlot, actionSlots) { onUpdateLayout(layout.copy(quickPinSlot = it)) }
+        HudSlotConfigRow("Lista de puntos", layout.waypointsSlot, actionSlots) { onUpdateLayout(layout.copy(waypointsSlot = it)) }
+        HudSlotConfigRow("Grupo en vivo", layout.groupSlot, actionSlots) { onUpdateLayout(layout.copy(groupSlot = it)) }
+        HudSlotConfigRow("Pantalla moto", layout.bikeSlot, actionSlots) { onUpdateLayout(layout.copy(bikeSlot = it)) }
+        HudSlotConfigRow("Reportar bug", layout.bugReportSlot, actionSlots) { onUpdateLayout(layout.copy(bugReportSlot = it)) }
         HudSlotConfigRow("Brújula", layout.compassSlot, sideOnlySlots) { onUpdateLayout(layout.copy(compassSlot = it)) }
         HudSlotConfigRow("Zoom + / -", layout.zoomSlot, sideOnlySlots) { onUpdateLayout(layout.copy(zoomSlot = it)) }
         HudSlotConfigRow("Centrar GPS", layout.gpsSide, gpsSlots) { onUpdateLayout(layout.copy(gpsSide = it)) }
@@ -1555,10 +1533,10 @@ private fun HudLayoutMiniPreview(layout: HudButtonsLayout) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(7.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(EnduPalette.SurfaceHigh)
-                .padding(horizontal = 8.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -1594,7 +1572,7 @@ private fun HudSlotConfigRow(
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             options.forEach { slot ->
                 val selected = slot == selectedSlot
@@ -1634,7 +1612,7 @@ private fun SupportBugReportSectionCard(
                 .clip(RoundedCornerShape(10.dp))
                 .background(EnduPalette.SurfaceHigh)
                 .clickable { onOpenBugReport() }
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .padding(12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1654,19 +1632,22 @@ private fun SupportBugReportSectionCard(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Text(
-                        text = when {
-                            hasPendingCrashLog -> "Hay un registro de cierre inesperado listo para enviar"
-                            pendingReportsCount > 0 -> "$pendingReportsCount reporte${if (pendingReportsCount > 1) "s" else ""} esperando conexión"
-                            else -> "Envíanos fallos o ideas de mejora directamente desde la app"
-                        },
-                        color = if (hasPendingCrashLog) EnduPalette.Danger else EnduPalette.TextMuted,
-                        fontSize = 11.sp
-                    )
+                    val statusSubtitle = when {
+                        hasPendingCrashLog -> "Hay un registro de cierre inesperado listo para enviar"
+                        pendingReportsCount > 0 -> "$pendingReportsCount reporte${if (pendingReportsCount > 1) "s" else ""} esperando conexión"
+                        else -> null
+                    }
+                    if (statusSubtitle != null) {
+                        Text(
+                            text = statusSubtitle,
+                            color = if (hasPendingCrashLog) EnduPalette.Danger else EnduPalette.TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
                 }
             }
             Text(
-                text = "Abrir →",
+                text = "Abrir",
                 color = EnduPalette.Accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
@@ -1681,7 +1662,7 @@ private fun SupportBugReportSectionCard(
                 .clip(RoundedCornerShape(10.dp))
                 .background(EnduPalette.SurfaceHigh)
                 .clickable { PlatformAppUpdater.openExternalUrl(ENDULINK_PRIVACY_POLICY_URL) }
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .padding(12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

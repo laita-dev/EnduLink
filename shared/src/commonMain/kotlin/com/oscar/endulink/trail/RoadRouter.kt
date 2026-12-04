@@ -44,10 +44,10 @@ enum class RouteTerrainProfile(
     val avgSpeedKmh: Double
 ) {
     ROAD_FAST(
-        title = "Carretera Rápida",
+        title = "Carretera rápida",
         shortLabel = "Carretera",
         difficultyBadge = "Asfalto",
-        subtitle = "Vías principales y enlace rápido",
+        subtitle = "Vías principales",
         icon = "🛣️",
         brouterProfile = "car-fast",
         osrmProfile = "driving",
@@ -57,10 +57,10 @@ enum class RouteTerrainProfile(
         avgSpeedKmh = 68.0
     ),
     ROAD_TWISTY(
-        title = "Carretera Curvas",
+        title = "Carretera curvas",
         shortLabel = "Curvas",
         difficultyBadge = "Secundarias",
-        subtitle = "Evita autopistas, prioriza puertos y carreteras secundarias",
+        subtitle = "Puertos y secundarias sin autopistas",
         icon = "🏍️",
         brouterProfile = "fastbike-lowtraffic",
         osrmProfile = "driving",
@@ -70,10 +70,10 @@ enum class RouteTerrainProfile(
         avgSpeedKmh = 54.0
     ),
     TRAIL_EASY(
-        title = "Trail / Pistas",
-        shortLabel = "Trail Fácil",
-        difficultyBadge = "Fácil · Nivel 1",
-        subtitle = "Pistas anchas y grava compacta aptas para Maxi-Trail",
+        title = "Trail / pistas",
+        shortLabel = "Trail fácil",
+        difficultyBadge = "Nivel 1",
+        subtitle = "Pistas anchas y grava",
         icon = "🪨",
         brouterProfile = "gravel",
         osrmProfile = "bike",
@@ -83,10 +83,10 @@ enum class RouteTerrainProfile(
         avgSpeedKmh = 36.0
     ),
     OFFROAD_MEDIUM(
-        title = "Off-Road Medio",
+        title = "Off-road medio",
         shortLabel = "Off-Road",
-        difficultyBadge = "Medio · Nivel 2",
-        subtitle = "Caminos de tierra, pistas forestales y enlace por monte",
+        difficultyBadge = "Nivel 2",
+        subtitle = "Caminos de tierra y pistas",
         icon = "🌲",
         brouterProfile = "trekking",
         osrmProfile = "bike",
@@ -96,10 +96,10 @@ enum class RouteTerrainProfile(
         avgSpeedKmh = 28.0
     ),
     ENDURO_HARD(
-        title = "Enduro Técnico",
+        title = "Enduro técnico",
         shortLabel = "Enduro",
-        difficultyBadge = "Difícil · Nivel 3",
-        subtitle = "Senderos, trialeras y pistas técnicas estrechas",
+        difficultyBadge = "Nivel 3",
+        subtitle = "Senderos, trialeras y pistas estrechas",
         icon = "⛰️",
         brouterProfile = "mtb",
         osrmProfile = "foot",

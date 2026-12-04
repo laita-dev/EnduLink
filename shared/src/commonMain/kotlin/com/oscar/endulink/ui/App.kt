@@ -1,6 +1,7 @@
 package com.oscar.endulink.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -549,12 +550,12 @@ fun App() {
                         modifier = if (isTabletLayout) {
                             Modifier
                                 .align(Alignment.TopCenter)
-                                .padding(top = 56.dp, start = 12.dp, end = 12.dp)
+                                .padding(top = 48.dp, start = 12.dp, end = 12.dp)
                                 .widthIn(max = 460.dp)
                         } else {
                             Modifier
                                 .align(Alignment.TopCenter)
-                                .padding(top = 52.dp, start = 12.dp, end = 12.dp)
+                                .padding(top = 48.dp, start = 12.dp, end = 12.dp)
                         }
                     )
                 }
@@ -641,10 +642,10 @@ fun App() {
                 // Búsqueda de Destino, Parada Intermedia o Puntos del Generador
                 if (showSearchSheet) {
                     val searchTitle = when {
-                        mapPickTarget == MapPickTarget.GENERATOR_ORIGIN -> "Origen (Punto A)"
-                        mapPickTarget == MapPickTarget.GENERATOR_DESTINATION -> "Destino (Punto B)"
-                        isSearchingForStop -> "Añadir Parada Intermedia"
-                        else -> "Buscar Destino"
+                        mapPickTarget == MapPickTarget.GENERATOR_ORIGIN -> "Origen (punto A)"
+                        mapPickTarget == MapPickTarget.GENERATOR_DESTINATION -> "Destino (punto B)"
+                        isSearchingForStop -> "Añadir parada intermedia"
+                        else -> "Buscar destino"
                     }
                     val isGeneratorPick = mapPickTarget == MapPickTarget.GENERATOR_ORIGIN ||
                         mapPickTarget == MapPickTarget.GENERATOR_DESTINATION
@@ -1254,11 +1255,11 @@ fun App() {
                 // Aviso flotante multiplataforma (usado en iOS cuando showPlatformToast se dispara)
                 AnimatedVisibility(
                     visible = inAppToast != null,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(150)),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 20.dp, vertical = 22.dp)
+                        .padding(horizontal = 20.dp, vertical = 24.dp)
                         .zIndex(50f)
                 ) {
                     val toastMsg = inAppToast?.message.orEmpty()

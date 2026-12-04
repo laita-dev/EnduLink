@@ -43,29 +43,17 @@ fun RouteProgressInlineSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 5.dp),
+            .padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "PROGRESO · $doneStr / $totalStr km",
-                color = EnduPalette.TextSecondary,
-                fontSize = (10.5f * fontScale).sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${progress.percent}%",
-                color = barColor,
-                fontSize = (11.5f * fontScale).sp,
-                fontWeight = FontWeight.Black
-            )
-        }
+        Text(
+            text = "$doneStr / $totalStr km",
+            color = EnduPalette.TextSecondary,
+            fontSize = (10.5f * fontScale).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
         Box(
             modifier = Modifier
@@ -108,7 +96,7 @@ fun StandaloneRouteProgressCard(
             .clip(RoundedCornerShape(10.dp))
             .background(EnduPalette.Surface.copy(alpha = 0.95f))
             .border(1.dp, EnduPalette.Outline.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
@@ -125,10 +113,10 @@ fun StandaloneRouteProgressCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Restan $remStr km · ${progress.percent}%",
+                text = "Restan $remStr km",
                 color = barColor,
                 fontSize = (11.5f * fontScale).sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1
             )
         }
@@ -168,7 +156,7 @@ fun RideEnvironmentAlertsSection(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (slope != null) {
             SlopeWarningBanner(slope = slope, fontScale = fontScale)
@@ -206,7 +194,7 @@ private fun SlopeWarningBanner(
             .clip(RoundedCornerShape(9.dp))
             .background(bgColor.copy(alpha = 0.95f))
             .border(1.5.dp, accentColor, RoundedCornerShape(9.dp))
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -220,7 +208,7 @@ private fun SlopeWarningBanner(
                 text = titleStr,
                 color = Color.White,
                 fontSize = (12.5f * fontScale).sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1
             )
         }
@@ -257,7 +245,7 @@ private fun SunsetWarningBanner(
             .clip(RoundedCornerShape(9.dp))
             .background(Color(0xFF33210B).copy(alpha = 0.94f))
             .border(1.dp, Color(0xFFFFB340), RoundedCornerShape(9.dp))
-            .padding(horizontal = 11.dp, vertical = 5.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -297,29 +285,21 @@ private fun SlopeTriangleIcon(
     color: Color,
     size: Dp
 ) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(size + 6.dp)
-            .clip(CircleShape)
-            .background(color.copy(alpha = 0.2f))
-    ) {
-        Canvas(modifier = Modifier.size(size)) {
-            val w = this.size.width
-            val h = this.size.height
-            val p = Path()
-            if (isClimb) {
-                p.moveTo(w * 0.5f, h * 0.14f)
-                p.lineTo(w * 0.9f, h * 0.84f)
-                p.lineTo(w * 0.1f, h * 0.84f)
-            } else {
-                p.moveTo(w * 0.1f, h * 0.18f)
-                p.lineTo(w * 0.9f, h * 0.18f)
-                p.lineTo(w * 0.5f, h * 0.88f)
-            }
-            p.close()
-            drawPath(p, color)
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val p = Path()
+        if (isClimb) {
+            p.moveTo(w * 0.5f, h * 0.14f)
+            p.lineTo(w * 0.9f, h * 0.84f)
+            p.lineTo(w * 0.1f, h * 0.84f)
+        } else {
+            p.moveTo(w * 0.1f, h * 0.18f)
+            p.lineTo(w * 0.9f, h * 0.18f)
+            p.lineTo(w * 0.5f, h * 0.88f)
         }
+        p.close()
+        drawPath(p, color)
     }
 }
 

@@ -13,10 +13,10 @@ import kotlinx.serialization.Serializable
 enum class RouteProgressFormat(val label: String, val subtitle: String) {
     COMPACT(
         label = "Compacto (clásico)",
-        subtitle = "Muestra únicamente los kilómetros restantes como hasta ahora"
+        subtitle = "Muestra únicamente los kilómetros restantes"
     ),
     PROGRESS_BAR(
-        label = "Barra completa (nuevo)",
+        label = "Barra completa",
         subtitle = "Añade barra de progreso, km recorridos/totales y porcentaje en móvil y TFT"
     )
 }

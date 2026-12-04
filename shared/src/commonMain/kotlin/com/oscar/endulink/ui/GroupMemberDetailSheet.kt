@@ -60,7 +60,7 @@ fun GroupMemberDetailSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .padding(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -69,7 +69,7 @@ fun GroupMemberDetailSheet(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(memberColor.copy(alpha = 0.24f))
                         .border(2.dp, memberColor, CircleShape)
@@ -78,7 +78,7 @@ fun GroupMemberDetailSheet(
                         text = member.initials().take(2),
                         color = Color.White,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Black
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
@@ -100,7 +100,7 @@ fun GroupMemberDetailSheet(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "· ${member.source.label} · $ageText",
+                            text = "· $ageText",
                             color = EnduPalette.TextMuted,
                             fontSize = 11.sp
                         )
@@ -120,14 +120,14 @@ fun GroupMemberDetailSheet(
             }
 
             if (member.statusMessage.isNotBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(statusColor.copy(alpha = 0.14f))
                         .border(1.dp, statusColor.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
                         text = member.statusMessage,
@@ -145,7 +145,7 @@ fun GroupMemberDetailSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(EnduPalette.SurfaceHigh)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 MemberStatCol(label = "DISTANCIA", value = distStr, accent = EnduPalette.Accent)
@@ -157,7 +157,7 @@ fun GroupMemberDetailSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -167,7 +167,7 @@ fun GroupMemberDetailSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1.25f)
-                        .height(42.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.Accent)
                         .clickable {
@@ -186,16 +186,16 @@ fun GroupMemberDetailSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF00D4FF).copy(alpha = 0.2f))
-                        .border(1.dp, Color(0xFF00D4FF), RoundedCornerShape(10.dp))
+                        .background(EnduPalette.AccentBlue.copy(alpha = 0.2f))
+                        .border(1.dp, EnduPalette.AccentBlue, RoundedCornerShape(10.dp))
                         .clickable {
                             onCenter()
                             onClose()
                         }
                 ) {
-                    Text("Centrar", color = Color(0xFF00D4FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("Centrar", color = EnduPalette.AccentBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -210,7 +210,7 @@ fun GroupMemberDetailSheet(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
+                            .height(40.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.SurfaceHigh)
                             .clickable {
@@ -218,7 +218,7 @@ fun GroupMemberDetailSheet(
                                 onClose()
                             }
                     ) {
-                        Text("➕ Añadir parada", color = EnduPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Añadir parada", color = EnduPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -226,12 +226,12 @@ fun GroupMemberDetailSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(EnduPalette.SurfaceHigh)
                         .clickable { onSaveAsWaypoint() }
                 ) {
-                    Text("📌 Guardar punto", color = EnduPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Guardar punto", color = EnduPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

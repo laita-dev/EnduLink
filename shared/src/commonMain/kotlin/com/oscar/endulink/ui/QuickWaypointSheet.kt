@@ -29,14 +29,14 @@ fun QuickWaypointSheet(
         colors = CardDefaults.cardColors(containerColor = EnduPalette.Surface),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Puntos y Marcadores",
+                    text = "Waypoints",
                     color = EnduPalette.TextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -46,7 +46,7 @@ fun QuickWaypointSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(EnduPalette.SurfaceHigh)
                         .clickable { onClose() }
                 ) {
@@ -54,29 +54,29 @@ fun QuickWaypointSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            Text(text = "Marcado rápido en tu posición actual:", color = EnduPalette.TextSecondary, fontSize = 12.sp)
-            Spacer(modifier = Modifier.height(10.dp))
+            Text(text = "En tu posición actual", color = EnduPalette.TextSecondary, fontSize = 12.sp)
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickButtonItem(
-                    title = "Cancela / Valla",
+                    title = "Cancela",
                     color = Color(0xFFFFAA00),
                     icon = { tint -> GateBarrierIcon(color = tint, size = 20.dp) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    onAddMarker("Cancela / Valla", "gate")
+                    onAddMarker("Cancela", "gate")
                     onClose()
                 }
 
                 QuickButtonItem(
-                    title = "Paso Difícil",
+                    title = "Paso difícil",
                     color = EnduPalette.Accent,
                     icon = { tint -> EnduroMountainIcon(color = tint, size = 20.dp) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    onAddMarker("Paso Difícil", "rock")
+                    onAddMarker("Paso difícil", "rock")
                     onClose()
                 }
             }
@@ -85,22 +85,22 @@ fun QuickWaypointSheet(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickButtonItem(
-                    title = "Fuente / Agua",
+                    title = "Agua / fuente",
                     color = EnduPalette.AccentBlue,
                     icon = { tint -> WaterDropIcon(color = tint, size = 20.dp) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    onAddMarker("Fuente / Agua", "water")
+                    onAddMarker("Agua / fuente", "water")
                     onClose()
                 }
 
                 QuickButtonItem(
-                    title = "Peligro / Cortado",
+                    title = "Peligro",
                     color = EnduPalette.Danger,
                     icon = { tint -> WarningTriangleIcon(color = tint, size = 20.dp) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    onAddMarker("Peligro en Pista", "danger")
+                    onAddMarker("Peligro", "danger")
                     onClose()
                 }
             }
@@ -135,10 +135,10 @@ fun QuickWaypointSheet(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(text = "Guardar Marcador", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(text = "Guardar waypoint", color = Color.White, fontWeight = FontWeight.Bold)
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Button(
                 onClick = {
@@ -172,18 +172,18 @@ fun QuickWaypointSheet(
                     onOpenWaypointsManager()
                 },
                 shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF00D4FF)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = EnduPalette.AccentBlue),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    ListLinesIcon(color = Color(0xFF00D4FF), size = 15.dp)
+                    ListLinesIcon(color = EnduPalette.AccentBlue, size = 15.dp)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Ver y administrar todos los Waypoints",
-                        color = Color(0xFF00D4FF),
+                        text = "Administrar waypoints",
+                        color = EnduPalette.AccentBlue,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold
                     )

@@ -91,7 +91,7 @@ fun ElevationProfileSheet(
                         .padding(end = 12.dp)
                 ) {
                     Text(
-                        text = "Perfil de Altitud · ${route.name}",
+                        text = "Altitud · ${route.name}",
                         color = EnduPalette.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
@@ -99,7 +99,7 @@ fun ElevationProfileSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${minEle.roundToInt()} m – ${maxEle.roundToInt()} m  |  +${route.elevationGainM.roundToInt()} m desnivel  |  ${(totalKm * 10.0).roundToInt() / 10.0} km",
+                        text = "${minEle.roundToInt()}–${maxEle.roundToInt()} m · +${route.elevationGainM.roundToInt()} m · ${(totalKm * 10.0).roundToInt() / 10.0} km",
                         color = EnduPalette.TextMuted,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -123,7 +123,7 @@ fun ElevationProfileSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Indicador de punto inspeccionado
             if (selectedPoint != null) {
@@ -132,12 +132,12 @@ fun ElevationProfileSheet(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(EnduPalette.Accent.copy(alpha = 0.2f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "📍 Km ${(selectedPoint.cumulativeKm * 10.0).roundToInt() / 10.0}  ·  ${selectedPoint.elevation?.roundToInt() ?: 0} m",
+                        text = "km ${(selectedPoint.cumulativeKm * 10.0).roundToInt() / 10.0} · ${selectedPoint.elevation?.roundToInt() ?: 0} m",
                         color = EnduPalette.Accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -149,13 +149,6 @@ fun ElevationProfileSheet(
                         modifier = Modifier.clickable { scrubFraction = null }
                     )
                 }
-            } else {
-                Text(
-                    text = "Toca o arrastra sobre la gráfica para ver altitud y posición exacta",
-                    color = EnduPalette.TextMuted.copy(alpha = 0.8f),
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(vertical = 2.dp)
-                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -166,7 +159,6 @@ fun ElevationProfileSheet(
                     .fillMaxWidth()
                     .height(140.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(EnduPalette.SurfaceHigh)
                     .pointerInput(Unit) {
                         detectTapGestures { offset ->
                             scrubFraction = (offset.x / size.width).coerceIn(0f, 1f)

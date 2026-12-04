@@ -131,19 +131,19 @@ fun OfflineMapsSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "← Volver",
+                    text = "Volver",
                     color = EnduPalette.Accent,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onClose() }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .padding(vertical = 4.dp)
                 )
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -184,8 +184,8 @@ fun OfflineMapsSheet(
                     modifier = Modifier
                         .widthIn(max = 720.dp)
                         .fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Selector de pestañas: Descargar vs Descargados
                     item(key = "offline_tabs") {
@@ -195,7 +195,7 @@ fun OfflineMapsSheet(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(EnduPalette.Surface)
                                 .border(0.5.dp, EnduPalette.Outline, RoundedCornerShape(10.dp))
-                                .padding(3.dp),
+                                .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             OfflineTabButton(
@@ -421,7 +421,7 @@ private fun OfflineDownloadControlsCard(
 ) {
     val row1Layers = remember {
         listOf(
-            Triple(MapLayer.OSMAND, "OsmAnd HD", "Pistas y curvas"),
+            Triple(MapLayer.OSMAND, "OsmAnd", "Pistas y curvas"),
             Triple(MapLayer.TRAIL_OSM, "Trail OSM", "Caminos y relieve"),
             Triple(MapLayer.IGN_TOPO, "IGN Topo", "MTN25 España")
         )
@@ -429,8 +429,8 @@ private fun OfflineDownloadControlsCard(
     val row2Layers = remember {
         listOf(
             Triple(MapLayer.ESRI_STREET, "Esri Street", "Vial clásico"),
-            Triple(MapLayer.SATELITE_PURO, "Satélite Puro", "Ortofoto Esri"),
-            Triple(MapLayer.SATELITE_HIBRIDO, "Sat + Calles", "Híbrido HD")
+            Triple(MapLayer.SATELITE_PURO, "Satélite puro", "Ortofoto Esri"),
+            Triple(MapLayer.SATELITE_HIBRIDO, "Sat + calles", "Híbrido")
         )
     }
     val zoomOptions = remember { listOf<Int?>(null, 11, 12, 13, 14, 15, 16) }
@@ -484,7 +484,7 @@ private fun OfflineDownloadControlsCard(
                                         shape = RoundedCornerShape(10.dp)
                                     )
                                     .clickable { onSelectTargetLayer(lay) }
-                                    .padding(horizontal = 8.dp, vertical = 7.dp)
+                                    .padding(horizontal = 8.dp, vertical = 8.dp)
                             ) {
                                 Column {
                                     Text(
@@ -529,7 +529,7 @@ private fun OfflineDownloadControlsCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 zoomOptions.forEach { zOpt ->
                     val isSel = (selectedMaxZoomOverride == zOpt)
@@ -578,7 +578,7 @@ private fun OfflineDownloadControlsCard(
                 categories.forEach { cat ->
                     val isSelected = (selectedCategory == cat)
                     val label = when (cat) {
-                        "Comunidades España" -> "Comunidades (17)"
+                        "Comunidades España" -> "Comunidades (${OfflineRegionPreset.catalog.count { it.category == cat }})"
                         "Países" -> "Países"
                         "Zonas Trail" -> "Zonas Trail"
                         else -> "Todas (${OfflineRegionPreset.catalog.size})"
@@ -695,7 +695,7 @@ private fun OfflinePresetRow(
                 },
                 shape = RoundedCornerShape(10.dp)
             )
-            .padding(10.dp),
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
@@ -792,7 +792,7 @@ private fun OfflinePresetRow(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (isDownloaded) {
                                 RefreshArrowsIcon(color = EnduPalette.TextPrimary, size = 12.dp)
@@ -915,7 +915,7 @@ private fun OfflineStorageSummaryCard(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(EnduPalette.SurfaceHigh)
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "${lay.shortBadge}: ${formatBytesCompact(size)}" + if (count > 0) " ($count)" else "",
@@ -963,7 +963,7 @@ private fun OfflineDownloadedPackageRow(
                 color = if (isThisDownloading) EnduPalette.Accent else EnduPalette.Success.copy(alpha = 0.5f),
                 shape = RoundedCornerShape(10.dp)
             )
-            .padding(10.dp),
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
@@ -973,7 +973,7 @@ private fun OfflineDownloadedPackageRow(
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1113,7 +1113,7 @@ private fun OfflineTabButton(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .background(if (isSelected) Color.White.copy(alpha = 0.22f) else EnduPalette.SurfaceHigh)
-                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = badge,

@@ -35,7 +35,7 @@ fun SaveTrackDialog(
         onDismissRequest = onContinue,
         title = {
             Text(
-                text = "Finalizar Grabación de Ruta",
+                text = "Finalizar grabación de ruta",
                 color = EnduPalette.TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
@@ -81,15 +81,15 @@ fun SaveTrackDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "Nombre del track:",
+                    text = "Nombre del track",
                     color = EnduPalette.TextSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 TextField(
                     value = trackName,
                     onValueChange = { trackName = it },
@@ -112,7 +112,7 @@ fun SaveTrackDialog(
                 onClick = { onSave(trackName.ifBlank { "Ruta Grabada" }) },
                 colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.Accent)
             ) {
-                Text("Guardar en Mis Rutas", fontWeight = FontWeight.Bold)
+                Text("Guardar en mis rutas", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

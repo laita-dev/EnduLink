@@ -86,7 +86,7 @@ fun RouteDetailSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Cabecera: Indicador de color, nombre completo del track y botón cerrar
@@ -126,19 +126,21 @@ fun RouteDetailSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val subtitle = buildString {
-                        append(if (isActive) "Track activo" else "Track GPX")
-                        if (!route.isVisible) append(" · Oculto")
-                        if (distanceStartKm != null) append(" · a $distanceStartKm km")
+                    val subtitle = buildList {
+                        if (isActive) add("Track activo")
+                        if (!route.isVisible) add("Oculto")
+                        if (distanceStartKm != null) add("a $distanceStartKm km")
+                    }.joinToString(" · ")
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            color = if (isActive) EnduPalette.Accent else EnduPalette.TextMuted,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Text(
-                        text = subtitle,
-                        color = if (isActive) EnduPalette.Accent else EnduPalette.TextMuted,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
 
                 Text(
@@ -168,7 +170,7 @@ fun RouteDetailSheet(
                         .clip(RoundedCornerShape(8.dp))
                         .background(EnduPalette.SurfaceHigh.copy(alpha = 0.65f))
                         .clickable { onEditDetails(route) }
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
 
@@ -178,7 +180,7 @@ fun RouteDetailSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(EnduPalette.SurfaceHigh)
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -196,9 +198,9 @@ fun RouteDetailSheet(
             // Selector rápido de color directo sobre el mapa
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "COLOR EN EL MAPA",
+                    text = "Color en el mapa",
                     color = EnduPalette.TextMuted,
-                    fontSize = 9.5.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold
                 )
                 TrackColorPickerRow(
@@ -216,7 +218,7 @@ fun RouteDetailSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1.3f)
-                        .height(42.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.Accent)
                         .clickable {
@@ -241,21 +243,21 @@ fun RouteDetailSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF00D4FF).copy(alpha = 0.18f))
-                        .border(1.dp, Color(0xFF00D4FF).copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        .background(EnduPalette.AccentBlue.copy(alpha = 0.18f))
+                        .border(1.dp, EnduPalette.AccentBlue.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
                         .clickable {
                             onClose()
                             onOpenElevation(route)
                         }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ElevationChartIcon(color = Color(0xFF00D4FF), size = 14.dp)
+                        ElevationChartIcon(color = EnduPalette.AccentBlue, size = 14.dp)
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = "Perfil",
-                            color = Color(0xFF00D4FF),
+                            color = EnduPalette.AccentBlue,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             softWrap = false
@@ -266,7 +268,7 @@ fun RouteDetailSheet(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .height(42.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(EnduPalette.SurfaceHigh)
                         .clickable { onCenterOnMap(route) }
@@ -366,13 +368,13 @@ fun RouteDetailSheet(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
-                        text = "Aviso si te sales del GPX",
+                        text = "Aviso de desvío GPX",
                         color = EnduPalette.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Advertencia en móvil y TFT + línea al punto más cercano",
+                        text = "Alerta en TFT y línea al track",
                         color = EnduPalette.TextMuted,
                         fontSize = 10.sp
                     )
@@ -423,7 +425,7 @@ private fun RouteDetailOptionButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(38.dp)
+            .height(40.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(containerColor)
             .clickable { onClick() }
@@ -454,7 +456,7 @@ private fun TrackColorPickerRow(
     onSelect: (TrackColor) -> Unit
 ) {
     LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         items(TrackColor.entries) { trackColor ->
@@ -463,7 +465,7 @@ private fun TrackColorPickerRow(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(c)
                     .border(
@@ -474,12 +476,7 @@ private fun TrackColorPickerRow(
                     .clickable { onSelect(trackColor) }
             ) {
                 if (active) {
-                    Text(
-                        text = "✓",
-                        color = Color.Black,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Black
-                    )
+                    CheckMarkIcon(color = Color.Black, size = 14.dp)
                 }
             }
         }
@@ -527,7 +524,7 @@ fun EditRouteDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Editar Track GPX",
+                    text = "Editar track GPX",
                     color = EnduPalette.TextPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
@@ -559,9 +556,9 @@ fun EditRouteDialog(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "COLOR · ${selectedColor.label.uppercase()}",
+                    text = "Color: ${selectedColor.label}",
                     color = EnduPalette.TextMuted,
-                    fontSize = 10.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold
                 )
                 TrackColorPickerRow(
@@ -609,9 +606,9 @@ fun EditRouteDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "GROSOR DEL TRACK",
+                        text = "Grosor del track",
                         color = EnduPalette.TextMuted,
-                        fontSize = 10.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -637,7 +634,7 @@ fun EditRouteDialog(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(30.dp)
+                                .height(32.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (active) EnduPalette.Accent.copy(alpha = 0.22f) else EnduPalette.SurfaceHigh)
                                 .border(
@@ -665,7 +662,7 @@ fun EditRouteDialog(
                         activeTrackColor = EnduPalette.Accent,
                         inactiveTrackColor = EnduPalette.SurfaceHigh
                     ),
-                    modifier = Modifier.fillMaxWidth().height(26.dp)
+                    modifier = Modifier.fillMaxWidth().height(24.dp)
                 )
             }
 
@@ -677,9 +674,9 @@ fun EditRouteDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "VIVEZA / OPACIDAD",
+                        text = "Opacidad",
                         color = EnduPalette.TextMuted,
-                        fontSize = 10.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -698,14 +695,14 @@ fun EditRouteDialog(
                         activeTrackColor = previewColor,
                         inactiveTrackColor = EnduPalette.SurfaceHigh
                     ),
-                    modifier = Modifier.fillMaxWidth().height(26.dp)
+                    modifier = Modifier.fillMaxWidth().height(24.dp)
                 )
             }
 
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
-                label = { Text("Notas / descripción (opcional)") },
+                label = { Text("Notas (opcional)") },
                 placeholder = { Text("Ej. Trialera rápida, fuente en km 22...", fontSize = 12.sp) },
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth(),
@@ -752,7 +749,7 @@ fun EditRouteDialog(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TextButton(
                     onClick = onDismiss,
