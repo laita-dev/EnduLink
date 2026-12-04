@@ -60,9 +60,9 @@ android {
         val baseVersion = resolvedVersionName.substringBefore("-")
         val versionParts = baseVersion.split(".").mapNotNull { it.toIntOrNull() }
         val derivedVersionCode = if (versionParts.size >= 3) {
-            versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
+            versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2] + 2
         } else {
-            503
+            505
         }
 
         applicationId = if (isTestBuild && !isPlayStoreBuild) "com.laitadev.endulink.test" else "com.laitadev.endulink"

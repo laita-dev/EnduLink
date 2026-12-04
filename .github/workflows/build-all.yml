@@ -63,7 +63,7 @@ jobs:
             TAG_VER="${GITHUB_REF_NAME#v}"
             TAG_BASE="${TAG_VER%%-*}"
             IFS='.' read -r major minor patch <<< "$TAG_BASE"
-            V_CODE=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))
+            V_CODE=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} + 2 ))
             echo "Sincronizando APK con tag $TAG_VER (code: $V_CODE)"
             GRADLE_ARGS=":androidApp:assembleRelease -PappVersionName=$TAG_VER -PappVersionCode=$V_CODE --stacktrace"
           elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
@@ -71,7 +71,7 @@ jobs:
             if [[ -n "$CUSTOM_VER" ]]; then
               TAG_BASE="${CUSTOM_VER%%-*}"
               IFS='.' read -r major minor patch <<< "$TAG_BASE"
-              V_CODE=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))
+              V_CODE=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} + 2 ))
               GRADLE_ARGS="$GRADLE_ARGS -PappVersionName=$CUSTOM_VER -PappVersionCode=$V_CODE"
             fi
             if [[ "${{ inputs.is_test }}" == "true" ]]; then
@@ -102,14 +102,14 @@ jobs:
             TAG_VER="${GITHUB_REF_NAME#v}"
             TAG_BASE="${TAG_VER%%-*}"
             IFS='.' read -r major minor patch <<< "$TAG_BASE"
-            V_CODE=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))
+            V_CODE=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} + 2 ))
             BUNDLE_ARGS=":androidApp:bundleRelease -PisPlayStore=true -PappVersionName=$TAG_VER -PappVersionCode=$V_CODE --stacktrace"
           elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             CUSTOM_VER="${{ inputs.version_name }}"
             if [[ -n "$CUSTOM_VER" ]]; then
               TAG_BASE="${CUSTOM_VER%%-*}"
               IFS='.' read -r major minor patch <<< "$TAG_BASE"
-              V_CODE=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))
+              V_CODE=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} + 2 ))
               BUNDLE_ARGS="$BUNDLE_ARGS -PappVersionName=$CUSTOM_VER -PappVersionCode=$V_CODE"
             fi
           fi
