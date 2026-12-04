@@ -66,3 +66,6 @@ Tools/qr_moto_prueba.png
 __pycache__/
 *.pyc
 
+# Agentes y skills locales
+.agents/
+
