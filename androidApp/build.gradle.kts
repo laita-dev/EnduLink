@@ -37,6 +37,13 @@ val hasReleaseSigning = resolvedStoreFile != null &&
 android {
     namespace = "com.oscar.endulink"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
+    val localNdkDir = file("${sdkDirectory}/ndk")
+    val installedNdkVersion = if (System.getenv("CI") == null && localNdkDir.isDirectory) {
+        localNdkDir.listFiles()?.filter { it.isDirectory }?.maxOfOrNull { it.name }
+    } else null
+    if (installedNdkVersion != null) {
+        ndkVersion = installedNdkVersion
+    }
 
     defaultConfig {
         minSdk = libs.versions.android.minSdk.get().toInt()
