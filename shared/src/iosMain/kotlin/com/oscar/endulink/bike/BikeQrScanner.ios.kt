@@ -19,6 +19,7 @@ interface IosQrScannerBridge {
         title: String,
         hint: String,
         manualButtonLabel: String,
+        requireBikeWifiQr: Boolean,
         callback: IosQrScannerCallback
     )
     fun openSettings()
@@ -51,7 +52,8 @@ actual fun rememberBikeQrScanner(
     onScannerError: (String) -> Unit,
     title: String,
     hint: String,
-    manualButtonLabel: String
+    manualButtonLabel: String,
+    requireBikeWifiQr: Boolean
 ): () -> Unit {
     val currentScanned = rememberUpdatedState(onQrScanned)
     val currentManual = rememberUpdatedState(onManualInputRequested)
@@ -67,6 +69,7 @@ actual fun rememberBikeQrScanner(
                 title = title,
                 hint = hint,
                 manualButtonLabel = manualButtonLabel,
+                requireBikeWifiQr = requireBikeWifiQr,
                 callback = object : IosQrScannerCallback {
                     override fun onQrScanned(rawText: String) {
                         currentScanned.value(rawText)

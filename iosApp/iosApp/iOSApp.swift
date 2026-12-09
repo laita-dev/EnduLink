@@ -251,7 +251,7 @@ final class VideoToolboxBridge: NSObject, IosH264HardwareBridge {
         VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_ProfileLevel, value: profile)
         VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_AverageBitRate, value: Int(cachedBitrate) as CFNumber)
-        let peakBytesPerSec = max(Int(cachedBitrate) * 3 / 16, 125_000)
+        let peakBytesPerSec = max(Int(cachedBitrate) * 5 / 32, 110_000)
         VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_DataRateLimits, value: [peakBytesPerSec, 1] as CFArray)
         VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: Int(cachedFps) as CFNumber)
         VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: Int(cachedFps * 2) as CFNumber)
@@ -266,6 +266,17 @@ final class VideoToolboxBridge: NSObject, IosH264HardwareBridge {
         self.session = vtSession
         self.pixelBufferPool = VTCompressionSessionGetPixelBufferPool(vtSession)
         return true
+    }
+
+    func updateBitrate(bitrateBps: Int32) {
+        lock.lock()
+        defer { lock.unlock() }
+        let clamped = max(Int(bitrateBps), 500_000)
+        cachedBitrate = Int32(clamped)
+        guard let vtSession = session else { return }
+        VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_AverageBitRate, value: clamped as CFNumber)
+        let peakBytesPerSec = max(clamped * 5 / 32, 110_000)
+        VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_DataRateLimits, value: [peakBytesPerSec, 1] as CFArray)
     }
 
     func encodeRgbaPtr(rgbaPtr: Int64, width: Int32, height: Int32, ptsMs: Int64, forceKeyFrame: Bool) -> String? {
@@ -575,32 +586,76 @@ final class VideoToolboxBridge: NSObject, IosH264HardwareBridge {
 final class IosWifiBridgeImpl: NSObject, IosWifiBridge {
     private static let ssidLock = NSLock()
     private static var lastAssociatedBikeSsid: String? = nil
+    private static var lastAssociatedSubnetPrefix: String? = nil
 
-    static func recordAssociatedBikeSsid(_ ssid: String?) {
+    static func subnetPrefix(of ip: String?) -> String? {
+        guard let ip = ip else { return nil }
+        let parts = ip.split(separator: ".")
+        guard parts.count == 4 else { return nil }
+        return "\(parts[0]).\(parts[1]).\(parts[2])."
+    }
+
+    static func isKnownBikeSubnet(_ ip: String?) -> Bool {
+        guard let prefix = subnetPrefix(of: ip) else { return false }
+        return prefix == "192.168.43." ||
+            prefix == "192.168.49." ||
+            prefix == "192.168.169." ||
+            prefix == "192.168.10."
+    }
+
+    static func recordAssociatedBikeSsid(_ ssid: String?, currentIp: String? = nil) {
         ssidLock.lock()
-        lastAssociatedBikeSsid = ssid
+        let trimmed = ssid?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            lastAssociatedBikeSsid = nil
+            lastAssociatedSubnetPrefix = nil
+        } else {
+            lastAssociatedBikeSsid = trimmed
+            if let prefix = subnetPrefix(of: currentIp) {
+                lastAssociatedSubnetPrefix = prefix
+            }
+        }
         ssidLock.unlock()
     }
 
     func currentWifiSsid() -> String? {
-        guard currentWifiIp() != nil else {
+        guard let endpoint = Self.resolveActiveWifiEndpoint() else {
             Self.recordAssociatedBikeSsid(nil)
             return nil
         }
         Self.ssidLock.lock()
-        let ssid = Self.lastAssociatedBikeSsid
-        Self.ssidLock.unlock()
-        return ssid
+        defer { Self.ssidLock.unlock() }
+        guard let savedSsid = Self.lastAssociatedBikeSsid else {
+            return nil
+        }
+        let curPrefix = Self.subnetPrefix(of: endpoint.ip)
+        if Self.lastAssociatedSubnetPrefix == nil {
+            Self.lastAssociatedSubnetPrefix = curPrefix
+        } else if let curP = curPrefix, let expectedP = Self.lastAssociatedSubnetPrefix, curP != expectedP {
+            // El iPhone ha cambiado de subred (ej. del Wi-Fi de la moto al Wi-Fi de casa): invalidar SSID recordado
+            Self.lastAssociatedBikeSsid = nil
+            Self.lastAssociatedSubnetPrefix = nil
+            return nil
+        }
+        return savedSsid
     }
 
     func currentWifiIp() -> String? {
+        return Self.resolveActiveWifiEndpoint()?.ip
+    }
+
+    func currentWifiInterface() -> String? {
+        return Self.resolveActiveWifiEndpoint()?.ifName
+    }
+
+    static func resolveActiveWifiEndpoint() -> (ip: String, ifName: String)? {
         var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
         guard Darwin.getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else {
             return nil
         }
         defer { Darwin.freeifaddrs(ifaddrPtr) }
 
-        var fallbackIp: String? = nil
+        var fallbackEndpoint: (ip: String, ifName: String)? = nil
         var cursor: UnsafeMutablePointer<ifaddrs>? = first
         while let ifa = cursor?.pointee {
             defer { cursor = ifa.ifa_next }
@@ -614,16 +669,16 @@ final class IosWifiBridgeImpl: NSObject, IosWifiBridge {
             var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
             guard Darwin.inet_ntop(AF_INET, &sin.sin_addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil else { continue }
             let ip = String(cString: buf)
-            guard !ip.hasPrefix("169.254.") else { continue }
+            guard !ip.hasPrefix("169.254."), !ip.hasPrefix("127.") else { continue }
 
             if name == "en0" {
-                return ip
+                return (ip: ip, ifName: name)
             }
-            if fallbackIp == nil && (name.hasPrefix("en") || name == "bridge100") {
-                fallbackIp = ip
+            if fallbackEndpoint == nil && (name.hasPrefix("en") || name == "bridge100") {
+                fallbackEndpoint = (ip: ip, ifName: name)
             }
         }
-        return fallbackIp
+        return fallbackEndpoint
     }
 }
 
@@ -698,6 +753,7 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     var scannerTitle: String = "Escanear QR moto"
     var scannerHint: String = "Apunta la cámara al código QR de la pantalla TFT de tu moto"
     var manualButtonTitle: String = "Introducir QR manualmente"
+    var requireBikeWifiQr: Bool = false
 
     private let captureSession = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "com.oscar.endulink.qrscanner.session")
@@ -711,6 +767,9 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     private let dimMaskLayer = CAShapeLayer()
     private let reticleLayer = CAShapeLayer()
     private let torchButton = UIButton(type: .system)
+    private let warningBannerView = UIView()
+    private let warningBannerLabel = UILabel()
+    private var warningResetWorkItem: DispatchWorkItem?
 
     private var currentAccentColor: UIColor {
         let argb = UInt64(bitPattern: MainViewControllerKt.currentAppAccentArgb())
@@ -896,6 +955,24 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         view.addSubview(hintLabel)
         view.addSubview(manualButton)
 
+        warningBannerView.translatesAutoresizingMaskIntoConstraints = false
+        warningBannerView.backgroundColor = UIColor(red: 1.0, green: 0.78, blue: 0.04, alpha: 0.94)
+        warningBannerView.layer.cornerRadius = 10
+        warningBannerView.isHidden = true
+        warningBannerView.isUserInteractionEnabled = false
+
+        warningBannerLabel.translatesAutoresizingMaskIntoConstraints = false
+        warningBannerLabel.textColor = UIColor(red: 0.055, green: 0.067, blue: 0.09, alpha: 1.0)
+        warningBannerLabel.font = UIFont.boldSystemFont(ofSize: 12.5)
+        warningBannerLabel.textAlignment = .center
+        warningBannerLabel.numberOfLines = 0
+        warningBannerView.addSubview(warningBannerLabel)
+        view.addSubview(warningBannerView)
+
+        let tapGesture = UITapGestureRecognizer(target: self, action: #selector(previewTapped(_:)))
+        tapGesture.cancelsTouchesInView = false
+        view.addGestureRecognizer(tapGesture)
+
         let guide = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             closeButton.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
@@ -913,6 +990,16 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
             hintLabel.bottomAnchor.constraint(equalTo: manualButton.topAnchor, constant: -12),
             hintLabel.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 24),
             hintLabel.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -24),
+
+            warningBannerView.bottomAnchor.constraint(equalTo: hintLabel.topAnchor, constant: -10),
+            warningBannerView.leadingAnchor.constraint(greaterThanOrEqualTo: guide.leadingAnchor, constant: 20),
+            warningBannerView.trailingAnchor.constraint(lessThanOrEqualTo: guide.trailingAnchor, constant: -20),
+            warningBannerView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+
+            warningBannerLabel.topAnchor.constraint(equalTo: warningBannerView.topAnchor, constant: 8),
+            warningBannerLabel.bottomAnchor.constraint(equalTo: warningBannerView.bottomAnchor, constant: -8),
+            warningBannerLabel.leadingAnchor.constraint(equalTo: warningBannerView.leadingAnchor, constant: 14),
+            warningBannerLabel.trailingAnchor.constraint(equalTo: warningBannerView.trailingAnchor, constant: -14),
         ])
     }
 
@@ -941,14 +1028,24 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
                 }
                 captureSession.addInput(input)
 
-                if device.isFocusModeSupported(.continuousAutoFocus) {
-                    try? device.lockForConfiguration()
-                    device.focusMode = .continuousAutoFocus
-                    if device.isAutoFocusRangeRestrictionSupported {
-                        device.autoFocusRangeRestriction = .near
-                    }
-                    device.unlockForConfiguration()
+                try? device.lockForConfiguration()
+                let centerPt = CGPoint(x: 0.5, y: 0.48)
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = centerPt
                 }
+                if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                }
+                if device.isAutoFocusRangeRestrictionSupported {
+                    device.autoFocusRangeRestriction = .near
+                }
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = centerPt
+                }
+                if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+                device.unlockForConfiguration()
             } catch {
                 captureSession.commitConfiguration()
                 reportErrorAndDismiss("Error abriendo la cámara: \(error.localizedDescription)")
@@ -1038,12 +1135,54 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         setTorch(enabled: !isTorchOn)
     }
 
+    @objc private func previewTapped(_ gesture: UITapGestureRecognizer) {
+        let pt = gesture.location(in: view)
+        // Evitar interceptar toques en la barra superior o en el botón manual inferior
+        if pt.y < 110 || pt.y > view.bounds.height - 130 { return }
+        guard let layer = previewLayer else { return }
+        let devicePt = layer.captureDevicePointConverted(fromLayerPoint: pt)
+        sessionQueue.async { [weak self] in
+            guard let device = self?.videoDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = devicePt
+                }
+                if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                }
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = devicePt
+                }
+                if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    private func showNonBikeQrBanner(_ rawValue: String) {
+        let msg = MainViewControllerKt.isAppDownloadOnlyBikeQr(rawText: rawValue)
+            ? "Ese QR es solo de descarga de la app · Apunta al QR de conexión Wi-Fi"
+            : "Ese QR no contiene el Wi-Fi de la moto · Apunta al QR de conexión"
+        warningBannerLabel.text = msg
+        warningBannerView.isHidden = false
+        warningResetWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.warningBannerView.isHidden = true
+        }
+        warningResetWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8, execute: item)
+    }
+
     func metadataOutput(
         _ output: AVCaptureMetadataOutput,
         didOutput metadataObjects: [AVMetadataObject],
         from connection: AVCaptureConnection
     ) {
         guard !hasFinished else { return }
+        var qrValues: [String] = []
         for obj in metadataObjects {
             guard let readable = obj as? AVMetadataMachineReadableCodeObject,
                   readable.type == .qr,
@@ -1051,25 +1190,46 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
                   !value.isEmpty else {
                 continue
             }
-            hasFinished = true
-            setTorch(enabled: false)
-            sessionQueue.async { [weak self] in
-                if self?.captureSession.isRunning == true {
-                    self?.captureSession.stopRunning()
-                }
+            qrValues.append(value)
+        }
+        guard !qrValues.isEmpty else { return }
+
+        let chosenValue: String
+        if requireBikeWifiQr {
+            if let validBike = qrValues.first(where: { MainViewControllerKt.isValidBikeWifiQr(rawText: $0) }) {
+                chosenValue = validBike
+            } else {
+                showNonBikeQrBanner(qrValues[0])
+                return
             }
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            let handler = onScanned
-            dismiss(animated: true) {
-                handler?(value)
+        } else {
+            chosenValue = qrValues[0]
+        }
+
+        hasFinished = true
+        warningResetWorkItem?.cancel()
+        setTorch(enabled: false)
+        sessionQueue.async { [weak self] in
+            if self?.captureSession.isRunning == true {
+                self?.captureSession.stopRunning()
             }
-            break
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        let handler = onScanned
+        dismiss(animated: true) {
+            handler?(chosenValue)
         }
     }
 }
 
 final class IosQrScannerBridgeImpl: NSObject, IosQrScannerBridge {
-    func startQrScan(title: String, hint: String, manualButtonLabel: String, callback: IosQrScannerCallback) {
+    func startQrScan(
+        title: String,
+        hint: String,
+        manualButtonLabel: String,
+        requireBikeWifiQr: Bool,
+        callback: IosQrScannerCallback
+    ) {
         DispatchQueue.main.async {
             guard let presenter = Self.topViewController() else {
                 callback.onError(message: "No se pudo abrir el visor de cámara.")
@@ -1093,6 +1253,7 @@ final class IosQrScannerBridgeImpl: NSObject, IosQrScannerBridge {
                     title: title,
                     hint: hint,
                     manualButtonLabel: manualButtonLabel,
+                    requireBikeWifiQr: requireBikeWifiQr,
                     callback: callback
                 )
             case .notDetermined:
@@ -1105,6 +1266,7 @@ final class IosQrScannerBridgeImpl: NSObject, IosQrScannerBridge {
                                 title: title,
                                 hint: hint,
                                 manualButtonLabel: manualButtonLabel,
+                                requireBikeWifiQr: requireBikeWifiQr,
                                 callback: callback
                             )
                         } else {
@@ -1128,8 +1290,16 @@ final class IosQrScannerBridgeImpl: NSObject, IosQrScannerBridge {
         }
     }
 
+    private static func isValidWpaPassphrase(_ password: String) -> Bool {
+        if password.isEmpty { return true }
+        if (8...63).contains(password.count) { return true }
+        return password.count == 64 && password.allSatisfy { $0.isHexDigit }
+    }
+
     func connectToWifi(ssid: String, password: String, callback: IosWifiConnectCallback) {
-        let cleanSsid = ssid.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSsid = ssid
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
         if !password.isEmpty {
             DispatchQueue.main.async {
                 UIPasteboard.general.string = password
@@ -1141,6 +1311,18 @@ final class IosQrScannerBridgeImpl: NSObject, IosQrScannerBridge {
             }
             return
         }
+        guard Self.isValidWpaPassphrase(password) else {
+            DispatchQueue.main.async {
+                callback.onWifiConnectResult(
+                    success: false,
+                    message: "La clave Wi-Fi de «\(cleanSsid)» no es válida (debe tener entre 8 y 63 caracteres)"
+                )
+            }
+            return
+        }
+
+        let ipBefore = IosWifiBridgeImpl.resolveActiveWifiEndpoint()?.ip
+        let prefixBefore = IosWifiBridgeImpl.subnetPrefix(of: ipBefore)
 
         let config = password.isEmpty
             ? NEHotspotConfiguration(ssid: cleanSsid)
@@ -1148,14 +1330,22 @@ final class IosQrScannerBridgeImpl: NSObject, IosQrScannerBridge {
         config.joinOnce = false
 
         NEHotspotConfigurationManager.shared.apply(config) { error in
-            DispatchQueue.main.async {
-                if let err = error as NSError? {
+            if let err = error as NSError? {
+                DispatchQueue.main.async {
                     if err.domain == NEHotspotConfigurationErrorDomain &&
                         err.code == NEHotspotConfigurationError.alreadyAssociated.rawValue {
-                        IosWifiBridgeImpl.recordAssociatedBikeSsid(cleanSsid)
+                        let curIp = IosWifiBridgeImpl.resolveActiveWifiEndpoint()?.ip
+                        IosWifiBridgeImpl.recordAssociatedBikeSsid(cleanSsid, currentIp: curIp)
+                        MainViewControllerKt.onIosWifiPathChanged()
                         callback.onWifiConnectResult(
                             success: true,
                             message: "Ya conectado al Wi-Fi de la moto (\(cleanSsid))"
+                        )
+                    } else if err.domain == NEHotspotConfigurationErrorDomain &&
+                        err.code == NEHotspotConfigurationError.userDenied.rawValue {
+                        callback.onWifiConnectResult(
+                            success: false,
+                            message: "Conexión Wi-Fi a «\(cleanSsid)» cancelada"
                         )
                     } else {
                         let passHint = password.isEmpty ? "" : " (clave '\(password)' copiada)"
@@ -1164,49 +1354,110 @@ final class IosQrScannerBridgeImpl: NSObject, IosQrScannerBridge {
                             message: "Únete a \(cleanSsid) en Ajustes > Wi-Fi\(passHint)"
                         )
                     }
-                } else {
-                    IosWifiBridgeImpl.recordAssociatedBikeSsid(cleanSsid)
-                    callback.onWifiConnectResult(
-                        success: true,
-                        message: "Conectado al Wi-Fi de la moto (\(cleanSsid))"
+                }
+                return
+            }
+
+            // En iOS, apply() devuelve error == nil antes de que termine el DHCP de en0
+            // (o incluso si la pantalla de la moto está apagada): verificamos asignación IP real.
+            Self.verifyPostApplyWifi(
+                targetSsid: cleanSsid,
+                ipBefore: ipBefore,
+                prefixBefore: prefixBefore,
+                attempt: 0,
+                callback: callback
+            )
+        }
+    }
+
+    private static func verifyPostApplyWifi(
+        targetSsid: String,
+        ipBefore: String?,
+        prefixBefore: String?,
+        attempt: Int,
+        callback: IosWifiConnectCallback
+    ) {
+        let maxAttempts = 6
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.4) {
+            NEHotspotNetwork.fetchCurrent { network in
+                let fetchedSsid = network?.ssid
+                let curIp = IosWifiBridgeImpl.resolveActiveWifiEndpoint()?.ip
+                let curPrefix = IosWifiBridgeImpl.subnetPrefix(of: curIp)
+
+                let matchedExactSsid = fetchedSsid?.caseInsensitiveCompare(targetSsid) == .orderedSame
+                let switchedToNewIp = curIp != nil && (
+                    ipBefore == nil ||
+                    curPrefix != prefixBefore ||
+                    IosWifiBridgeImpl.isKnownBikeSubnet(curIp)
+                )
+
+                if (matchedExactSsid && curIp != nil) || switchedToNewIp {
+                    IosWifiBridgeImpl.recordAssociatedBikeSsid(targetSsid, currentIp: curIp)
+                    DispatchQueue.main.async {
+                        MainViewControllerKt.onIosWifiPathChanged()
+                        callback.onWifiConnectResult(
+                            success: true,
+                            message: "Conectado al Wi-Fi de la moto (\(targetSsid))"
+                        )
+                    }
+                    return
+                }
+
+                if attempt + 1 < maxAttempts {
+                    verifyPostApplyWifi(
+                        targetSsid: targetSsid,
+                        ipBefore: ipBefore,
+                        prefixBefore: prefixBefore,
+                        attempt: attempt + 1,
+                        callback: callback
                     )
+                    return
+                }
+
+                DispatchQueue.main.async {
+                    if let activeIp = curIp, activeIp == ipBefore, !IosWifiBridgeImpl.isKnownBikeSubnet(activeIp) {
+                        MainViewControllerKt.onIosWifiPathChanged()
+                        callback.onWifiConnectResult(
+                            success: true,
+                            message: "Red «\(targetSsid)» guardada · Si la moto está encendida, selecciónala en Ajustes > Wi-Fi"
+                        )
+                    } else if let activeIp = curIp {
+                        IosWifiBridgeImpl.recordAssociatedBikeSsid(targetSsid, currentIp: activeIp)
+                        MainViewControllerKt.onIosWifiPathChanged()
+                        callback.onWifiConnectResult(
+                            success: true,
+                            message: "Conectado al Wi-Fi de la moto (\(targetSsid))"
+                        )
+                    } else {
+                        callback.onWifiConnectResult(
+                            success: true,
+                            message: "Red «\(targetSsid)» guardada en el iPhone · Enciende la pantalla de la moto para conectar"
+                        )
+                    }
                 }
             }
         }
     }
 
-    private static let nudgeLock = NSLock()
-    private static var lastNudgeAtBySsid: [String: Date] = [:]
-
     func nudgeWifiReconnect(ssid: String, password: String) {
-        let cleanSsid = ssid.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSsid = ssid
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
         guard !cleanSsid.isEmpty else { return }
 
-        DispatchQueue.main.async {
-            // Nunca lanzar NEHotspotConfigurationManager.apply() con la app en segundo plano
-            // para evitar bloqueos o diálogos invisibles con el móvil en el bolsillo.
-            guard UIApplication.shared.applicationState == .active else { return }
-
-            Self.nudgeLock.lock()
-            let now = Date()
-            if let last = Self.lastNudgeAtBySsid[cleanSsid], now.timeIntervalSince(last) < 45.0 {
-                Self.nudgeLock.unlock()
-                return
+        // IMPORTANTE: No volver a invocar NEHotspotConfigurationManager.apply() periódicamente,
+        // porque iOS lanza el diálogo modal «EnduLink quiere conectarse a...» aunque la moto esté apagada.
+        // Con joinOnce = false iOS ya se une automáticamente; aquí sincronizamos el estado de ruta/IP.
+        NEHotspotNetwork.fetchCurrent { network in
+            let curIp = IosWifiBridgeImpl.resolveActiveWifiEndpoint()?.ip
+            if let activeSsid = network?.ssid, !activeSsid.isEmpty {
+                IosWifiBridgeImpl.recordAssociatedBikeSsid(activeSsid, currentIp: curIp)
+            } else if curIp != nil && IosWifiBridgeImpl.isKnownBikeSubnet(curIp) {
+                IosWifiBridgeImpl.recordAssociatedBikeSsid(cleanSsid, currentIp: curIp)
             }
-            Self.lastNudgeAtBySsid[cleanSsid] = now
-            Self.nudgeLock.unlock()
-
-            NEHotspotConfigurationManager.shared.getConfiguredSSIDs { ssids in
-                guard ssids.contains(cleanSsid) else { return }
-                let config = password.isEmpty
-                    ? NEHotspotConfiguration(ssid: cleanSsid)
-                    : NEHotspotConfiguration(ssid: cleanSsid, passphrase: password, isWEP: false)
-                config.joinOnce = false
-                NEHotspotConfigurationManager.shared.apply(config) { error in
-                    if error == nil {
-                        IosWifiBridgeImpl.recordAssociatedBikeSsid(cleanSsid)
-                        MainViewControllerKt.onIosWifiPathChanged()
-                    }
+            if curIp != nil {
+                DispatchQueue.main.async {
+                    MainViewControllerKt.onIosWifiPathChanged()
                 }
             }
         }
@@ -1217,12 +1468,14 @@ final class IosQrScannerBridgeImpl: NSObject, IosQrScannerBridge {
         title: String,
         hint: String,
         manualButtonLabel: String,
+        requireBikeWifiQr: Bool,
         callback: IosQrScannerCallback
     ) {
         let vc = QrScannerViewController()
         vc.scannerTitle = title
         vc.scannerHint = hint
         vc.manualButtonTitle = manualButtonLabel
+        vc.requireBikeWifiQr = requireBikeWifiQr
         vc.modalPresentationStyle = .fullScreen
         vc.onScanned = { rawText in
             DispatchQueue.main.async {
@@ -1340,12 +1593,16 @@ final class IosWifiPathMonitor {
         monitor.pathUpdateHandler = { path in
             if path.status == .satisfied {
                 NEHotspotNetwork.fetchCurrent { network in
+                    let curIp = IosWifiBridgeImpl.resolveActiveWifiEndpoint()?.ip
                     if let ssid = network?.ssid, !ssid.isEmpty {
-                        IosWifiBridgeImpl.recordAssociatedBikeSsid(ssid)
+                        IosWifiBridgeImpl.recordAssociatedBikeSsid(ssid, currentIp: curIp)
+                    } else if curIp == nil {
+                        IosWifiBridgeImpl.recordAssociatedBikeSsid(nil)
                     }
                     MainViewControllerKt.onIosWifiPathChanged()
                 }
             } else {
+                IosWifiBridgeImpl.recordAssociatedBikeSsid(nil)
                 MainViewControllerKt.onIosWifiPathChanged()
             }
         }

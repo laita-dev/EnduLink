@@ -7,6 +7,7 @@ interface BikeSocket {
     fun writeAll(data: ByteArray)
     fun setReceiveTimeout(ms: Int)
     fun setSendTimeout(ms: Int)
+    fun configureForVideoStream() {}
     fun close()
 }
 

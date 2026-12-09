@@ -26,6 +26,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oscar.endulink.bike.BikeMapConfig
@@ -108,11 +110,12 @@ fun BikeConnectionSheet(
     }
 
     val launchQrScanner = rememberBikeQrScanner(
+        requireBikeWifiQr = true,
         onQrScanned = { scanned ->
             val ok = onSaveQr(scanned)
             if (!ok) {
                 qrTextInput = scanned
-                qrError = "El QR escaneado no corresponde a Carbit/EasyConn ni a una red Wi-Fi válida."
+                qrError = "El QR escaneado no contiene un SSID y clave Wi-Fi válidos de la pantalla."
                 showQrInputDialog = true
             }
         },
@@ -172,42 +175,51 @@ fun BikeConnectionSheet(
             // ==========================================
             // BARRA SUPERIOR (1:1 con MotIOS NavigationBar)
             // ==========================================
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Text(
                     text = "Cerrar",
                     color = EnduPalette.Accent,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                     modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable { onClose() }
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = 4.dp, horizontal = 2.dp)
                 )
 
                 Text(
                     text = "Enviar a pantalla de moto",
                     color = EnduPalette.TextPrimary,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 68.dp)
                 )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .align(Alignment.CenterEnd)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { showLogsDialog = true }
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = 4.dp, horizontal = 2.dp)
                 ) {
                     Text(
                         text = "Registro",
                         color = EnduPalette.TextPrimary,
                         fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
                     )
                 }
             }
@@ -231,11 +243,7 @@ fun BikeConnectionSheet(
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = EnduPalette.Surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { coords ->
-                            wifiCardScrollY = coords.positionInParent().y.roundToInt()
-                        }
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
@@ -252,7 +260,12 @@ fun BikeConnectionSheet(
                                 text = "ESTADO DE TRANSMISIÓN",
                                 color = EnduPalette.TextMuted,
                                 fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
                             )
 
                             if (bikeQr != null) {
@@ -264,6 +277,7 @@ fun BikeConnectionSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         modifier = Modifier
+                                            .widthIn(max = 164.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(EnduPalette.Success.copy(alpha = 0.16f))
                                             .border(1.dp, EnduPalette.Success.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
@@ -276,11 +290,12 @@ fun BikeConnectionSheet(
                                     ) {
                                         CheckCircleIcon(color = EnduPalette.Success, size = 13.dp)
                                         Text(
-                                            text = "QR · ${bikeQr.ssid.take(14)}",
+                                            text = bikeQr.ssid,
                                             color = EnduPalette.Success,
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
@@ -311,7 +326,8 @@ fun BikeConnectionSheet(
                                         text = "Escanear QR",
                                         color = EnduPalette.Accent,
                                         fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -346,19 +362,22 @@ fun BikeConnectionSheet(
                             }
 
                             if (state == BikeState.SHOWING) {
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         text = "${stats.fps.toInt()} FPS",
                                         color = EnduPalette.Success,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1
                                     )
                                     Text(
                                         text = "${stats.bitrateKbps} kbps",
                                         color = EnduPalette.TextMuted,
                                         fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -378,9 +397,10 @@ fun BikeConnectionSheet(
                         ) {
                             Text(
                                 text = if (isRunning) "Detener envío a la moto" else "Conectar y enviar mapa",
-                                color = Color.White,
+                                color = if (isRunning) Color.White else EnduPalette.OnAccent,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
 
@@ -399,11 +419,7 @@ fun BikeConnectionSheet(
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = EnduPalette.Surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { coords ->
-                            wifiCardScrollY = coords.positionInParent().y.roundToInt()
-                        }
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
@@ -415,19 +431,21 @@ fun BikeConnectionSheet(
                             text = "AJUSTES EN PANTALLA MOTO",
                             color = EnduPalette.TextMuted,
                             fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
 
-                        // Fila con Preview y Controles de Zoom/Orientación/Tamaño
+                        // Fila con Preview y Controles de Zoom/Orientación/Tamaño alineados en altura
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // 1. VISTA PREVIA (Aspect ratio 592 / 816)
+                            // 1. VISTA PREVIA (Aspect ratio exacto 592 / 816)
                             Box(
                                 modifier = Modifier
-                                    .width(127.dp)
-                                    .height(175.dp)
+                                    .width(124.dp)
+                                    .height(171.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(EnduPalette.SurfaceHigh)
                                     .border(1.dp, EnduPalette.Outline, RoundedCornerShape(8.dp)),
@@ -454,7 +472,8 @@ fun BikeConnectionSheet(
                                             text = "Vista previa TFT",
                                             color = EnduPalette.TextMuted,
                                             fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center
                                         )
                                     }
                                 }
@@ -463,15 +482,29 @@ fun BikeConnectionSheet(
                             // 2. CONTROLES INDEPENDIENTES LATERALES
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 // Zoom en moto
-                                Text(
-                                    text = "Zoom en moto: Z${config.zoom}",
-                                    color = EnduPalette.TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Zoom base",
+                                        color = EnduPalette.TextMuted,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = if (config.autoZoomBySpeed) "Z${config.zoom} · Auto" else "Z${config.zoom}",
+                                        color = EnduPalette.Accent,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -481,32 +514,33 @@ fun BikeConnectionSheet(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(34.dp)
+                                            .height(32.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(EnduPalette.SurfaceHigh)
                                             .clickable { onSetZoom(max(8, config.zoom - 1)) }
                                     ) {
-                                        Text("−", color = EnduPalette.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        Text("−", color = EnduPalette.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                     }
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(34.dp)
+                                            .height(32.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(EnduPalette.SurfaceHigh)
                                             .clickable { onSetZoom(min(18, config.zoom + 1)) }
                                     ) {
-                                        Text("+", color = EnduPalette.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        Text("+", color = EnduPalette.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
 
                                 // Orientación en moto
                                 Text(
-                                    text = "Orientación en moto",
+                                    text = "Orientación",
                                     color = EnduPalette.TextMuted,
                                     fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
 
                                 Row(
@@ -527,9 +561,10 @@ fun BikeConnectionSheet(
                                     ) {
                                         Text(
                                             text = "Norte",
-                                            color = if (isNorth) Color.White else EnduPalette.TextPrimary,
+                                            color = if (isNorth) EnduPalette.OnAccent else EnduPalette.TextPrimary,
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
                                         )
                                     }
 
@@ -544,9 +579,10 @@ fun BikeConnectionSheet(
                                     ) {
                                         Text(
                                             text = "Rumbo",
-                                            color = if (isHeading) Color.White else EnduPalette.TextPrimary,
+                                            color = if (isHeading) EnduPalette.OnAccent else EnduPalette.TextPrimary,
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -556,7 +592,9 @@ fun BikeConnectionSheet(
                                     text = "Tamaño texto/mapa",
                                     color = EnduPalette.TextMuted,
                                     fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
 
                                 Row(
@@ -574,16 +612,17 @@ fun BikeConnectionSheet(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(28.dp)
+                                                .height(30.dp)
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .background(if (isSelected) EnduPalette.Accent else EnduPalette.SurfaceHigh)
                                                 .clickable { onSetTileMagnification(value) }
                                         ) {
                                             Text(
                                                 text = label,
-                                                color = if (isSelected) Color.White else EnduPalette.TextPrimary,
+                                                color = if (isSelected) EnduPalette.OnAccent else EnduPalette.TextPrimary,
                                                 fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
                                             )
                                         }
                                     }
@@ -591,20 +630,39 @@ fun BikeConnectionSheet(
                             }
                         }
 
-                        // Bitrate de vídeo H.264
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Bitrate vídeo H.264",
-                                color = EnduPalette.TextPrimary,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
+                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.4f))
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // Bitrate de vídeo H.264 (cabecera + rejilla de 4 columnas iguales sin desbordamiento)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Bitrate vídeo H.264",
+                                    color = EnduPalette.TextPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = if (config.bitrateKbps <= 0) {
+                                        "Auto adaptativo"
+                                    } else {
+                                        "Máx. ${config.bitrateKbps / 1000} Mbps"
+                                    },
+                                    color = EnduPalette.Accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 val bitrateOptions = listOf(
                                     "Auto" to 0,
                                     "2 Mbps" to 2000,
@@ -616,21 +674,25 @@ fun BikeConnectionSheet(
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(8.dp))
                                             .background(if (selected) EnduPalette.Accent.copy(alpha = 0.25f) else EnduPalette.SurfaceHigh)
                                             .border(
                                                 1.dp,
                                                 if (selected) EnduPalette.Accent else Color.Transparent,
-                                                RoundedCornerShape(6.dp)
+                                                RoundedCornerShape(8.dp)
                                             )
                                             .clickable { onSetBitrate(br) }
-                                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                                            .padding(horizontal = 4.dp)
                                     ) {
                                         Text(
                                             text = label,
                                             color = if (selected) EnduPalette.Accent else EnduPalette.TextSecondary,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -651,13 +713,19 @@ fun BikeConnectionSheet(
                                     text = "Mapa en la moto",
                                     color = EnduPalette.TextPrimary,
                                     fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(end = 8.dp)
                                 )
                                 Text(
                                     text = selectedBikeLayer?.shortBadge ?: "Igual que el móvil (${phoneLayer.shortBadge})",
                                     color = EnduPalette.Accent,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
 
@@ -975,7 +1043,7 @@ fun BikeConnectionSheet(
                         if (bikeQr != null) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -984,10 +1052,12 @@ fun BikeConnectionSheet(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "SSID: ${bikeQr.ssid}",
+                                            text = bikeQr.ssid,
                                             color = EnduPalette.TextPrimary,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         val details = buildList {
                                             if (bikeQr.password.isNotEmpty()) add("Clave: ${bikeQr.password}")
@@ -995,9 +1065,10 @@ fun BikeConnectionSheet(
                                             if (bikeQr.serial.isNotEmpty()) add("SN ${bikeQr.serial}")
                                         }.joinToString(" · ")
                                         Text(
-                                            text = if (details.isNotEmpty()) details else "Red Wi-Fi reconocida",
+                                            text = if (details.isNotEmpty()) details else "Red Wi-Fi abierta",
                                             color = EnduPalette.TextMuted,
-                                            fontSize = 11.sp
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp
                                         )
                                     }
 
@@ -1015,32 +1086,64 @@ fun BikeConnectionSheet(
                                     }
                                 }
 
+                                // Rejilla 2x2 de acciones Wi-Fi (sin desbordes en pantallas estrechas)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .weight(1f)
+                                            .height(38.dp)
+                                            .clip(RoundedCornerShape(9.dp))
                                             .background(EnduPalette.Accent.copy(alpha = 0.22f))
-                                            .border(1.dp, EnduPalette.Accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                            .border(1.dp, EnduPalette.Accent.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
                                             .clickable { onConnectBikeWifi() }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .padding(horizontal = 8.dp)
                                     ) {
                                         Text(
                                             text = "Conectar Wi-Fi",
                                             color = EnduPalette.Accent,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(38.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(EnduPalette.SurfaceHigh)
+                                            .border(1.dp, EnduPalette.Outline.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+                                            .clickable { openPlatformWifiSettings() }
+                                            .padding(horizontal = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Ajustes Wi-Fi",
+                                            color = EnduPalette.TextPrimary,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     if (bikeQr.password.isNotEmpty()) {
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
+                                                .weight(1f)
+                                                .height(34.dp)
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .background(
                                                     if (copiedPassword) EnduPalette.Success.copy(alpha = 0.2f)
@@ -1051,13 +1154,15 @@ fun BikeConnectionSheet(
                                                     copiedPassword = true
                                                     showPlatformToast("Contraseña copiada: ${bikeQr.password}")
                                                 }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                .padding(horizontal = 8.dp)
                                         ) {
                                             Text(
-                                                text = if (copiedPassword) "Copiada" else "Copiar clave",
-                                                color = if (copiedPassword) EnduPalette.Success else EnduPalette.Accent,
+                                                text = if (copiedPassword) "Clave copiada" else "Copiar clave",
+                                                color = if (copiedPassword) EnduPalette.Success else EnduPalette.TextSecondary,
                                                 fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -1065,31 +1170,22 @@ fun BikeConnectionSheet(
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(EnduPalette.SurfaceHigh)
-                                            .clickable { openPlatformWifiSettings() }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .background(EnduPalette.Danger.copy(alpha = 0.12f))
+                                            .border(1.dp, EnduPalette.Danger.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                            .clickable { onClearQr() }
+                                            .padding(horizontal = 8.dp)
                                     ) {
                                         Text(
-                                            text = "Ajustes Wi-Fi",
-                                            color = EnduPalette.TextPrimary,
+                                            text = "Borrar QR",
+                                            color = EnduPalette.Danger,
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
                                         )
                                     }
-
-                                    Spacer(modifier = Modifier.weight(1f))
-
-                                    Text(
-                                        text = "Borrar",
-                                        color = EnduPalette.Danger,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { onClearQr() }
-                                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                                    )
                                 }
                             }
                         } else {
@@ -1114,7 +1210,8 @@ fun BikeConnectionSheet(
                                             text = "Escanear QR Wi-Fi de la pantalla",
                                             color = EnduPalette.Accent,
                                             fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -1136,19 +1233,63 @@ fun BikeConnectionSheet(
 
                         HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.4f))
 
-                        // Estado de red IP
+                        // Estado de red IP alineado sin partir direcciones IPv4 a mitad de línea
                         if (wifiSnapshot != null) {
-                            Text(
-                                text = "IP Wi-Fi actual: ${wifiSnapshot.phoneIP} · Puerta de enlace: ${wifiSnapshot.gatewayCandidateIP}",
-                                color = EnduPalette.TextMuted,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(EnduPalette.SurfaceHigh.copy(alpha = 0.6f))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "IP Wi-Fi teléfono",
+                                        color = EnduPalette.TextMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = wifiSnapshot.phoneIP,
+                                        color = EnduPalette.TextPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Puerta de enlace TFT",
+                                        color = EnduPalette.TextMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = wifiSnapshot.gatewayCandidateIP,
+                                        color = EnduPalette.Accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         } else {
                             Text(
                                 text = "Conecta el Wi-Fi del teléfono a la red de la pantalla antes de enviar.",
                                 color = EnduPalette.Warning,
-                                fontSize = 11.5.sp
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp
                             )
                         }
 
@@ -1165,14 +1306,15 @@ fun BikeConnectionSheet(
                             ) {
                                 Text(
                                     text = "Simulador en red local",
-                                    color = EnduPalette.TextMuted,
-                                    fontSize = 11.5.sp
+                                    color = EnduPalette.TextPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
                                     text = "Permite recibir la conexión desde simulador PC o redes locales personalizadas",
-                                    color = EnduPalette.TextMuted.copy(alpha = 0.7f),
-                                    fontSize = 9.5.sp,
-                                    lineHeight = 12.sp
+                                    color = EnduPalette.TextMuted,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp
                                 )
                             }
                             Switch(
@@ -1188,6 +1330,8 @@ fun BikeConnectionSheet(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }
@@ -1242,9 +1386,9 @@ fun BikeConnectionSheet(
                                 Text(
                                     text = line,
                                     color = when {
-                                        line.contains("error", ignoreCase = true) || line.contains("corta", ignoreCase = true) -> EnduPalette.Danger
-                                        line.contains("aceptado", ignoreCase = true) || line.contains("iniciado", ignoreCase = true) -> EnduPalette.Success
-                                        line.contains("knock", ignoreCase = true) || line.contains("reconocido", ignoreCase = true) -> EnduPalette.Accent
+                                        line.contains("error", ignoreCase = true) || line.contains("corta", ignoreCase = true) || line.contains("fallo", ignoreCase = true) -> EnduPalette.Danger
+                                        line.contains("aceptado", ignoreCase = true) || line.contains("iniciado", ignoreCase = true) || line.contains("conectado", ignoreCase = true) -> EnduPalette.Success
+                                        line.contains("knock", ignoreCase = true) || line.contains("reconocido", ignoreCase = true) || line.contains("bitrate", ignoreCase = true) -> EnduPalette.Accent
                                         else -> EnduPalette.TextSecondary
                                     },
                                     fontSize = 11.sp,
@@ -1253,13 +1397,6 @@ fun BikeConnectionSheet(
                                 )
                             }
                         }
-
-                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.4f))
-
-                        TftGroupDisplaySwitches(
-                            config = config,
-                            onUpdate = onSetBikeGroupDisplayConfig
-                        )
                     }
                 }
             },
@@ -1336,7 +1473,7 @@ fun BikeConnectionSheet(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.Accent)
                 ) {
-                    Text("Guardar QR", color = Color.White)
+                    Text("Guardar QR", color = EnduPalette.OnAccent, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1367,25 +1504,35 @@ private fun AutoZoomTierRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
                 text = label,
                 color = EnduPalette.TextPrimary,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (showSpeedButtons) {
-                    CompactStepButton(text = "-", enabled = canDecSpeed, onClick = onDecSpeed)
+                    CompactStepButton(text = "−", enabled = canDecSpeed, onClick = onDecSpeed)
                 }
                 Text(
                     text = speedText,
                     color = EnduPalette.TextSecondary,
                     fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    textAlign = if (showSpeedButtons) TextAlign.Center else TextAlign.Start,
+                    modifier = if (showSpeedButtons) Modifier.widthIn(min = 66.dp) else Modifier
                 )
                 if (showSpeedButtons) {
                     CompactStepButton(text = "+", enabled = canIncSpeed, onClick = onIncSpeed)
@@ -1402,7 +1549,10 @@ private fun AutoZoomTierRow(
                 text = "Z$zoomLevel",
                 color = EnduPalette.Accent,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = 32.dp)
             )
             CompactStepButton(text = "+", enabled = zoomLevel < 18, onClick = onIncZoom)
         }
@@ -1634,37 +1784,43 @@ private fun TftPhoneNotificationSettings(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 38.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(EnduPalette.Accent)
                                     .clickable { onOpenAccessSettings() }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    text = "Activar permiso de notificaciones",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = "Activar permiso",
+                                    color = EnduPalette.OnAccent,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
+                                    .heightIn(min = 38.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(EnduPalette.SurfaceHigh)
                                     .clickable { onTestNotification() }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     text = "Probar en TFT",
                                     color = EnduPalette.TextPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -1706,7 +1862,7 @@ private fun CompactStepButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(24.dp)
+            .size(26.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (enabled) EnduPalette.Surface else EnduPalette.Surface.copy(alpha = 0.45f))
             .clickable(enabled = enabled) { onClick() }

@@ -17,6 +17,7 @@ import platform.posix.*
 interface IosWifiBridge {
     fun currentWifiIp(): String?
     fun currentWifiSsid(): String?
+    fun currentWifiInterface(): String?
 }
 
 object IosWifiBridgeHolder {
@@ -79,11 +80,17 @@ private fun probeLocalIpv4(interfaceName: String?, remoteHost: String): String? 
 
 actual fun getWifiSnapshot(): WifiSnapshot? {
     val bridge = IosWifiBridgeHolder.bridge
+    var resolvedIface = "en0"
     val ip = if (bridge != null) {
-        bridge.currentWifiIp()
+        val bridgeIp = bridge.currentWifiIp()
+        val bridgeIf = bridge.currentWifiInterface()
+        if (!bridgeIf.isNullOrBlank()) {
+            resolvedIface = bridgeIf
+        }
+        bridgeIp
     } else {
-        probeLocalIpv4("en0", "192.168.43.1")
-            ?: probeLocalIpv4("bridge100", "172.20.10.2")
+        probeLocalIpv4("en0", "192.168.43.1")?.also { resolvedIface = "en0" }
+            ?: probeLocalIpv4("bridge100", "172.20.10.2")?.also { resolvedIface = "bridge100" }
     } ?: return null
 
     val parts = ip.split(".")
@@ -93,7 +100,7 @@ actual fun getWifiSnapshot(): WifiSnapshot? {
             phoneIP = ip,
             gatewayCandidateIP = gateway,
             ssid = bridge?.currentWifiSsid(),
-            interfaceName = "en0"
+            interfaceName = resolvedIface
         )
     }
     return null

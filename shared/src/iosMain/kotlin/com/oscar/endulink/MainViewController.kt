@@ -51,3 +51,10 @@ fun onIosWifiPathChanged() {
 
 fun currentAppAccentArgb(): Long = EnduPalette.accentArgb
 
+fun isValidBikeWifiQr(rawText: String): Boolean =
+    com.oscar.endulink.bike.BikeQr.parse(rawText) != null
+
+fun isAppDownloadOnlyBikeQr(rawText: String): Boolean =
+    com.oscar.endulink.bike.BikeQr.isAppDownloadOnlyQr(rawText)
+
+

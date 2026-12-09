@@ -25,6 +25,12 @@ class MainActivity : ComponentActivity() {
         // Google Play gestiona la instalación y reinicio del proceso.
     }
 
+    private val wifiAddNetworksLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        AndroidAppContext.dispatchWifiAddNetworkResult(result.resultCode, result.data)
+    }
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -59,7 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AndroidBikeKeysStorage.appContext = applicationContext
-        AndroidAppContext.attachActivity(this, inAppUpdateLauncher)
+        AndroidAppContext.attachActivity(this, inAppUpdateLauncher, wifiAddNetworksLauncher)
         installUncaughtCrashRecorder()
         AndroidScreenWakeHost.attach(this)
 

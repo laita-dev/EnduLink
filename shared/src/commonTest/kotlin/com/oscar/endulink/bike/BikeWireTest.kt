@@ -1,5 +1,6 @@
 package com.oscar.endulink.bike
 
+import com.oscar.endulink.platform.AdaptiveBitrateController
 import com.oscar.endulink.trail.SettingsStore
 import kotlin.test.*
 
@@ -146,6 +147,76 @@ class BikeWireTest {
         assertEquals("12345678", stdWifi.password)
 
         assertNull(BikeQr.parse("texto cualquiera sin formato"))
+        assertTrue(BikeQr.isAppDownloadOnlyQr("http://www.carbit.com.cn/down6/index.html"))
+        assertFalse(BikeQr.isAppDownloadOnlyQr(url))
+    }
+
+    @Test
+    fun testBikeQrEdgeCasesFragmentsUtf8CaseAndJson() {
+        // 1. Fragmento # al final no debe pegarse a la clave ni al SSID
+        val withFrag = "http://www.carbit.com.cn/down6/index.html?ssid=DIRECT-HJ-5G-998877&pwd=claveMoto24#wechat_redirect"
+        val parsedFrag = BikeQr.parse(withFrag)
+        assertNotNull(parsedFrag)
+        assertEquals("DIRECT-HJ-5G-998877", parsedFrag.ssid)
+        assertEquals("claveMoto24", parsedFrag.password)
+        assertTrue(parsedFrag.hasValidWpaPassword)
+
+        // 2. Decodificación UTF-8 multibyte (%C3%B1 -> ñ)
+        val utf8Url = "https://carbit.cn/app?wifiName=DIRECT-Espa%C3%B1a5G&wifiPwd=pi%C3%B1on2026"
+        val parsedUtf8 = BikeQr.parse(utf8Url)
+        assertNotNull(parsedUtf8)
+        assertEquals("DIRECT-España5G", parsedUtf8.ssid)
+        assertEquals("piñon2026", parsedUtf8.password)
+
+        // 3. Preservación de mayúsculas/minúsculas exactas en SSID directo (802.11 es case-sensitive)
+        val mixedCaseSsid = BikeQr.parse("DIRECT-hj-5g-AbCd12")
+        assertNotNull(mixedCaseSsid)
+        assertEquals("DIRECT-hj-5g-AbCd12", mixedCaseSsid.ssid)
+
+        // 4. Payload JSON y validación de longitud WPA
+        val jsonQr = BikeQr.parse("""{"ssid":"DIRECT-CFMOTO-450","pwd":"short"}""")
+        assertNotNull(jsonQr)
+        assertEquals("DIRECT-CFMOTO-450", jsonQr.ssid)
+        assertFalse(jsonQr.hasValidWpaPassword)
+    }
+
+    @Test
+    fun testAdaptiveBitrateControllerClampingAndCongestionRecovery() {
+        // Rieju 307: 592x816 con techo nativo 4_194_304 bps
+        val riejuReq = PictureRequest(
+            width = 592,
+            height = 816,
+            fps = 0,
+            encoder = 2,
+            bitRate = 4_194_304,
+            orientation = 0,
+            displayId = 0,
+            extended = 0,
+            signedId = "",
+            hasExplicitBitRate = true
+        )
+        val abr = AdaptiveBitrateController()
+
+        // En Auto (0) usa 2.5 Mbps nominales
+        assertEquals(2_500_000, abr.reset(riejuReq, customBitrateKbps = 0))
+
+        // Al subir a 5 Mbps (5000 kbps), respeta el techo de buffer del TFT (4_194_304 bps) sin desbordarlo
+        val maxBps = abr.updateUserPreference(customBitrateKbps = 5000)
+        assertEquals(4_194_304, maxBps)
+
+        // Si un envío TCP se bloquea 180 ms por congestión Wi-Fi, reduce el bitrate inmediatamente
+        val reduced1 = abr.onFrameSent(sendDurationMs = 180L, nowMs = 1_000L)
+        assertTrue(reduced1 < maxBps, "Debería reducir bitrate ante bloqueo TCP ($reduced1 vs $maxBps)")
+        assertTrue(abr.shouldApplyToHardware(maxBps))
+
+        // Cuando el enlace Wi-Fi vuelve a ir fluido (<= 28 ms sostenidos), recupera gradualmente hacia el techo
+        var current = reduced1
+        var clockMs = 3_000L
+        repeat(120) {
+            clockMs += 70L
+            current = abr.onFrameSent(sendDurationMs = 8L, nowMs = clockMs)
+        }
+        assertEquals(maxBps, current)
     }
 
     @Test

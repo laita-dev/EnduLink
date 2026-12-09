@@ -12,7 +12,8 @@ expect fun rememberBikeQrScanner(
     onScannerError: (String) -> Unit,
     title: String = "Escanear QR moto",
     hint: String = "Apunta la cámara al código QR de la pantalla TFT de tu moto",
-    manualButtonLabel: String = "Introducir QR manualmente"
+    manualButtonLabel: String = "Introducir QR manualmente",
+    requireBikeWifiQr: Boolean = false
 ): () -> Unit
 
 /**

@@ -29,6 +29,7 @@ interface BikePicture {
     fun start(request: PictureRequest): Boolean
     fun fresh()
     fun next(waitMs: Int): ByteArray?
+    fun onFrameSent(bytes: Int, sendDurationMs: Long) {}
     fun stop()
 }
 
@@ -290,8 +291,8 @@ class BikeLink(
         var myGen = pxcGeneration
         var roleCommand: UInt = 0u
         try {
-            socket.setReceiveTimeout(5000)
-            socket.setSendTimeout(3000)
+            socket.setReceiveTimeout(6000)
+            socket.setSendTimeout(5000)
             val opening = Pxc.read(socket)
             roleCommand = opening.command
             val toClose = mutableListOf<BikeSocket>()
@@ -337,7 +338,7 @@ class BikeLink(
                 Pxc.openBikeAsks -> {
                     events.log("La moto abre canal de sus preguntas")
                     while (!isClosed && pxcGeneration == myGen) {
-                        socket.setReceiveTimeout(minOf(2 * bikeTimeoutMs, 10_000))
+                        socket.setReceiveTimeout((2 * bikeTimeoutMs).coerceIn(15_000, 30_000))
                         val asked = Pxc.read(socket)
                         answerBike(asked, socket)
                     }
@@ -351,14 +352,32 @@ class BikeLink(
                 }
             }
         } catch (e: Exception) {
+            var auxClosedWhileStreaming = false
             val shouldReport = sessionLock.withLock {
-                !isClosed && when (roleCommand) {
-                    Pxc.openBikeAsks -> pxcGeneration == myGen && pxcBikeAsksSocket === socket
-                    Pxc.openPhoneAsks -> pxcPhoneAsksSocket === socket
-                    else -> pxcGeneration == myGen
+                if (isClosed) {
+                    false
+                } else {
+                    when (roleCommand) {
+                        Pxc.openBikeAsks -> pxcGeneration == myGen && pxcBikeAsksSocket === socket
+                        Pxc.openPhoneAsks -> {
+                            if (pxcPhoneAsksSocket !== socket) {
+                                false
+                            } else if (pxcBikeAsksSocket != null && currentDataSocket != null) {
+                                // Algunos TFTs dejan de responder en el canal auxiliar P2C durante vídeo activo:
+                                // no derribar el stream si C2P, Control y Data siguen vivos.
+                                auxClosedWhileStreaming = true
+                                false
+                            } else {
+                                pxcGeneration == myGen
+                            }
+                        }
+                        else -> pxcGeneration == myGen
+                    }
                 }
             }
-            if (shouldReport) {
+            if (auxClosedWhileStreaming) {
+                events.log("Canal auxiliar P2C en pausa (${e.message}) · Vídeo activo sin interrupción")
+            } else if (shouldReport) {
                 reportLost("PXC cerrado: ${e.message}", myGen)
             }
         } finally {
@@ -430,8 +449,8 @@ class BikeLink(
     }
 
     private fun askBike(socket: BikeSocket) {
-        socket.setReceiveTimeout(minOf(bikeTimeoutMs, 6000))
-        socket.setSendTimeout(3000)
+        socket.setReceiveTimeout((2 * bikeTimeoutMs).coerceIn(15_000, 30_000))
+        socket.setSendTimeout(5000)
 
         val inFrontObj = buildJsonObject {
             put("displayRotation", 0)
@@ -445,6 +464,7 @@ class BikeLink(
 
         var next = inFront
         while (!isClosed && pxcPhoneAsksSocket === socket) {
+            socket.setReceiveTimeout((2 * bikeTimeoutMs).coerceIn(15_000, 30_000))
             Pxc.write(socket, next.command, next.body)
             val answer = Pxc.read(socket)
             if (answer.command != next.command + 1u) {
@@ -453,11 +473,17 @@ class BikeLink(
                 once("ok${next.command}") { "La moto acepta comando 0x${next.command.toString(16)}" }
             }
 
+            var urgentNext = false
             next = askLock.withLock {
-                if (toAsk.isNotEmpty()) toAsk.removeFirst() else inFront
+                if (toAsk.isNotEmpty()) {
+                    urgentNext = true
+                    toAsk.removeFirst()
+                } else {
+                    inFront
+                }
             }
-            // Pequeña pausa entre preguntas
-            platformSleep(1000)
+            // Entregar serialChecked sin demora durante el handshake; reducir tráfico Wi-Fi en régimen estable
+            platformSleep(if (urgentNext) 120L else 2000L)
         }
     }
 
@@ -476,9 +502,9 @@ class BikeLink(
         prevControl?.takeIf { it !== socket }?.close()
 
         try {
-            socket.setSendTimeout(2500)
+            socket.setSendTimeout(6000)
             while (!isClosed && controlTurn == myTurn && pxcGeneration == myGen) {
-                socket.setReceiveTimeout(minOf(2 * bikeTimeoutMs, 15_000))
+                socket.setReceiveTimeout((2 * bikeTimeoutMs).coerceIn(15_000, 30_000))
                 val asked = Rv.read(socket)
                 when (asked.command) {
                     Rv.configure -> {
@@ -579,7 +605,9 @@ class BikeLink(
         previous?.takeIf { it !== socket }?.close()
 
         try {
-            socket.setSendTimeout(2500)
+            socket.configureForVideoStream()
+            socket.setSendTimeout(6000)
+            socket.setReceiveTimeout((2 * bikeTimeoutMs).coerceIn(18_000, 30_000))
             sendPictureLoop(socket, wanted, myTurn)
         } catch (e: Exception) {
             if (!isClosed && dataTurn == myTurn && pxcGeneration == myGen) {
@@ -623,7 +651,10 @@ class BikeLink(
                 val packet = ByteArrayOutput(4 + chunk.size)
                 packet.writeInt32LE(chunk.size)
                 packet.writeBytes(chunk)
+                val t0 = Clock.System.now().toEpochMilliseconds()
                 socket.writeAll(packet.toByteArray())
+                val sendMs = (Clock.System.now().toEpochMilliseconds() - t0).coerceAtLeast(0L)
+                picture.onFrameSent(chunk.size, sendMs)
                 sent++
                 sentBytes += chunk.size
 

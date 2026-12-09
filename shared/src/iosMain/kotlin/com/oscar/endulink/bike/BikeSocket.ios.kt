@@ -93,6 +93,19 @@ class IosBikeSocket(
         }
     }
 
+    override fun configureForVideoStream() {
+        val currentFd = fd
+        if (currentFd < 0) return
+        memScoped {
+            val sndBuf = alloc<IntVar>()
+            sndBuf.value = 96 * 1024
+            setsockopt(currentFd, SOL_SOCKET, SO_SNDBUF, sndBuf.ptr, sizeOf<IntVar>().toUInt())
+            val tos = alloc<IntVar>()
+            tos.value = 0x10 // IPTOS_LOWDELAY
+            setsockopt(currentFd, IPPROTO_IP, IP_TOS, tos.ptr, sizeOf<IntVar>().toUInt())
+        }
+    }
+
     override fun close() {
         val currentFd = fd
         fd = -1
@@ -139,7 +152,7 @@ class IosBikeServerSocket(private var serverFd: Int) : BikeServerSocket {
             val remoteIp = "$b1.$b2.$b3.$b4"
 
             val wrapped = IosBikeSocket(clientFd, remoteIP = remoteIp)
-            wrapped.setSendTimeout(2500)
+            wrapped.setSendTimeout(6000)
             return wrapped
         }
     }
@@ -234,6 +247,16 @@ actual object BikeSocketFactory {
                 if (pollRes <= 0) {
                     platform.posix.close(sock)
                     throw BikeWireException.Timeout("Tiempo agotado conectando a $host:$port")
+                }
+                val revents = pfd.revents.toInt()
+                val soErr = alloc<IntVar>()
+                val errLen = alloc<socklen_tVar>()
+                errLen.value = sizeOf<IntVar>().toUInt()
+                val gsRes = getsockopt(sock, SOL_SOCKET, SO_ERROR, soErr.ptr, errLen.ptr)
+                if (gsRes != 0 || soErr.value != 0 || (revents and (POLLERR or POLLHUP or POLLNVAL)) != 0) {
+                    val code = soErr.value
+                    platform.posix.close(sock)
+                    throw BikeWireException.Io("Conexión rechazada en $host:$port (errno=$code)")
                 }
             }
 

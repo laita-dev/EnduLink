@@ -18,6 +18,7 @@ import kotlinx.datetime.Clock
  */
 interface IosH264HardwareBridge {
     fun startSession(width: Int, height: Int, fps: Int, bitrateBps: Int): Boolean
+    fun updateBitrate(bitrateBps: Int)
     fun encodeRgbaPtr(rgbaPtr: Long, width: Int, height: Int, ptsMs: Long, forceKeyFrame: Boolean): String?
     fun encodeBgraInto(
         bgraPtr: Long,
@@ -55,6 +56,17 @@ actual class PlatformH264Encoder actual constructor(
     @Volatile
     private var waitingForWholeFrame = true
 
+    private val bitrateController = AdaptiveBitrateController()
+
+    @Volatile
+    private var appliedBitrateBps = AdaptiveBitrateController.DEFAULT_AUTO_BITRATE_BPS
+
+    @Volatile
+    private var lastQueuedFrameMs = 0L
+
+    @Volatile
+    private var lastForcedKeyMs = 0L
+
     private val queueLock = SynchronizedLock()
     private val chunkQueue = ArrayDeque<ByteArray>()
     private var encoderJob: Job? = null
@@ -62,6 +74,8 @@ actual class PlatformH264Encoder actual constructor(
 
     companion object {
         private const val MAX_BACKLOG = 2
+        private const val STALE_FRAME_TIMEOUT_MS = 450L
+        private const val MIN_FORCED_KEY_INTERVAL_MS = 1000L
     }
 
     actual override fun start(request: PictureRequest): Boolean {
@@ -70,7 +84,12 @@ actual class PlatformH264Encoder actual constructor(
         val height = request.encodedHeight
         val fps = if (request.fps in 5..30) request.fps else 15
         val customBit = customBitrateKbps()
-        val bitrate = if (customBit > 0) customBit * 1000 else if (request.bitRate > 500_000) request.bitRate else 2_500_000
+        val bitrate = bitrateController.reset(request, customBit)
+        appliedBitrateBps = bitrate
+
+        if (customBit > 0 && customBit * 1000 > bitrate) {
+            log("Ajustando bitrate solicitado (${customBit} kbps) al techo óptimo del TFT (${bitrate / 1000} kbps)")
+        }
 
         val hwBridge = IosH264BridgeHolder.bridge
         if (hwBridge == null) {
@@ -87,6 +106,8 @@ actual class PlatformH264Encoder actual constructor(
         isRunning = true
         forceNextKeyFrame = true
         waitingForWholeFrame = true
+        lastQueuedFrameMs = 0L
+        lastForcedKeyMs = 0L
         queueLock.withLock { chunkQueue.clear() }
 
         encoderJob = CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
@@ -100,6 +121,7 @@ actual class PlatformH264Encoder actual constructor(
         queueLock.withLock {
             chunkQueue.clear()
             waitingForWholeFrame = true
+            lastQueuedFrameMs = 0L
         }
         forceNextKeyFrame = true
     }
@@ -108,13 +130,43 @@ actual class PlatformH264Encoder actual constructor(
         val deadline = Clock.System.now().toEpochMilliseconds() + waitMs.coerceAtLeast(5)
         while (isRunning) {
             val item = queueLock.withLock {
-                if (chunkQueue.isNotEmpty()) chunkQueue.removeFirst() else null
+                if (chunkQueue.isNotEmpty()) {
+                    val first = chunkQueue.removeFirst()
+                    if (chunkQueue.isEmpty()) lastQueuedFrameMs = 0L
+                    first
+                } else {
+                    null
+                }
             }
             if (item != null) return item
             if (Clock.System.now().toEpochMilliseconds() >= deadline) break
             platformSleep(2)
         }
         return null
+    }
+
+    actual override fun onFrameSent(bytes: Int, sendDurationMs: Long) {
+        val nextBps = bitrateController.onFrameSent(sendDurationMs)
+        if (bitrateController.shouldApplyToHardware(appliedBitrateBps)) {
+            applyDynamicBitrate(nextBps)
+        }
+    }
+
+    actual fun refreshTargetBitrate() {
+        val customBit = customBitrateKbps()
+        val nextBps = bitrateController.updateUserPreference(customBit)
+        if (isRunning) {
+            applyDynamicBitrate(nextBps)
+            log("Bitrate VideoToolbox actualizado en caliente: ${nextBps / 1000} kbps")
+        }
+    }
+
+    private fun applyDynamicBitrate(targetBps: Int) {
+        if (!isRunning) return
+        try {
+            IosH264BridgeHolder.bridge?.updateBitrate(targetBps)
+            appliedBitrateBps = targetBps
+        } catch (_: Exception) {}
     }
 
     actual override fun stop() {
@@ -143,19 +195,42 @@ actual class PlatformH264Encoder actual constructor(
 
         while (isRunning && currentCoroutineContext().isActive) {
             try {
-                // Evitar acumular fotogramas obsoletos si el enlace Wi-Fi se frena:
-                // vaciamos la cola ANTES de codificar para que este frame salga como KeyFrame completo.
-                val hadBacklog = queueLock.withLock {
-                    if (chunkQueue.size >= MAX_BACKLOG) {
-                        chunkQueue.clear()
-                        waitingForWholeFrame = true
-                        true
-                    } else {
-                        false
+                if (bitrateController.shouldApplyToHardware(appliedBitrateBps)) {
+                    applyDynamicBitrate(bitrateController.currentTargetBps())
+                }
+
+                // Control de contrapresión (backpressure): no sobreproducir ni forzar tormentas de I-frames
+                // mientras el TFT aún no haya consumido la trama recién codificada.
+                val nowPre = Clock.System.now().toEpochMilliseconds()
+                var shouldWaitForPull = false
+                queueLock.withLock {
+                    if (chunkQueue.isNotEmpty()) {
+                        val age = if (lastQueuedFrameMs > 0L) nowPre - lastQueuedFrameMs else 0L
+                        if (age < STALE_FRAME_TIMEOUT_MS) {
+                            shouldWaitForPull = true
+                        } else {
+                            chunkQueue.clear()
+                            lastQueuedFrameMs = 0L
+                            waitingForWholeFrame = true
+                            if (nowPre - lastForcedKeyMs >= MIN_FORCED_KEY_INTERVAL_MS) {
+                                lastForcedKeyMs = nowPre
+                                forceNextKeyFrame = true
+                            }
+                        }
                     }
                 }
-                if (hadBacklog) {
-                    forceNextKeyFrame = true
+                if (shouldWaitForPull) {
+                    val windowElapsed = nowPre - windowStartMs
+                    if (windowElapsed >= 1000L) {
+                        val actualFps = (framesEncodedWindow * 1000.0) / windowElapsed.toDouble()
+                        val actualKbps = ((bytesEncodedWindow * 8L) / windowElapsed).toInt()
+                        onStats?.invoke(EncoderStats(fps = actualFps, bitrateKbps = actualKbps))
+                        windowStartMs = nowPre
+                        bytesEncodedWindow = 0L
+                        framesEncodedWindow = 0
+                    }
+                    delay(10L)
+                    continue
                 }
 
                 val bgraInts = renderFrameBgraInts?.invoke(width, height)
@@ -165,6 +240,7 @@ actual class PlatformH264Encoder actual constructor(
                     val ptsMs = frameIndex * 1000L / fps
                     val wantKey = forceNextKeyFrame || waitingForWholeFrame || (frameIndex % (fps * 2L) == 0L)
                     forceNextKeyFrame = false
+                    if (wantKey) lastForcedKeyMs = nowPre
 
                     val written = bgraInts.usePinned { pinnedBg ->
                         val bgraPtr = pinnedBg.addressOf(0).toLong()
@@ -198,6 +274,7 @@ actual class PlatformH264Encoder actual constructor(
                         val ptsMs = frameIndex * 1000L / fps
                         val wantKey = forceNextKeyFrame || waitingForWholeFrame || (frameIndex % (fps * 2L) == 0L)
                         forceNextKeyFrame = false
+                        if (wantKey) lastForcedKeyMs = nowPre
 
                         val encodedB64 = rgba.usePinned { pinned ->
                             val ptrAddr = pinned.addressOf(0).toLong()
@@ -211,11 +288,15 @@ actual class PlatformH264Encoder actual constructor(
                 }
 
                 if (chunk != null && chunk.isNotEmpty()) {
+                    val encodedAt = Clock.System.now().toEpochMilliseconds()
                     queueLock.withLock {
                         if (chunkQueue.size >= MAX_BACKLOG) {
                             chunkQueue.clear()
                         }
                         waitingForWholeFrame = false
+                        if (chunkQueue.isEmpty()) {
+                            lastQueuedFrameMs = encodedAt
+                        }
                         chunkQueue.addLast(chunk)
                     }
                     if (!loggedFirstFrame) {

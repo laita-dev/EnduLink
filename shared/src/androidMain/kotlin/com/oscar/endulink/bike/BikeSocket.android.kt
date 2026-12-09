@@ -121,6 +121,16 @@ class AndroidBikeSocket(private val socket: Socket) : BikeSocket {
         // En sockets Java estándar, SO_TIMEOUT aplica a lectura
     }
 
+    override fun configureForVideoStream() {
+        try {
+            socket.tcpNoDelay = true
+            socket.sendBufferSize = 96 * 1024
+        } catch (_: Exception) {}
+        try {
+            socket.trafficClass = 0x10 // IPTOS_LOWDELAY
+        } catch (_: Exception) {}
+    }
+
     override fun close() {
         try {
             socket.close()

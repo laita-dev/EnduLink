@@ -1,6 +1,7 @@
 package com.oscar.endulink.bike
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,8 +10,8 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
-import android.net.wifi.WifiNetworkSpecifier
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
 import android.provider.Settings
@@ -19,6 +20,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
@@ -30,19 +32,18 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.ClipOp
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -72,7 +74,12 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import com.oscar.endulink.platform.AndroidAppContext
 import com.oscar.endulink.ui.EnduPalette
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
@@ -82,7 +89,8 @@ actual fun rememberBikeQrScanner(
     onScannerError: (String) -> Unit,
     title: String,
     hint: String,
-    manualButtonLabel: String
+    manualButtonLabel: String,
+    requireBikeWifiQr: Boolean
 ): () -> Unit {
     val context = LocalContext.current
     val currentOnQrScanned by rememberUpdatedState(onQrScanned)
@@ -107,6 +115,7 @@ actual fun rememberBikeQrScanner(
             title = title,
             hint = hint,
             manualButtonLabel = manualButtonLabel,
+            requireBikeWifiQr = requireBikeWifiQr,
             onQrDetected = { raw ->
                 showScannerDialog = false
                 currentOnQrScanned(raw)
@@ -140,6 +149,13 @@ actual fun rememberBikeQrScanner(
 }
 
 actual fun openPlatformWifiSettings() {
+    val activity = AndroidAppContext.currentActivity()
+    if (activity != null) {
+        try {
+            activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            return
+        } catch (_: Exception) {}
+    }
     val ctx = AndroidAppContext.appContext ?: AndroidBikeKeysStorage.appContext ?: return
     try {
         val intent = Intent(Settings.ACTION_WIFI_SETTINGS).apply {
@@ -147,6 +163,48 @@ actual fun openPlatformWifiSettings() {
         }
         ctx.startActivity(intent)
     } catch (_: Exception) {}
+}
+
+private fun openInlineWifiPanelOrSettings() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val activity = AndroidAppContext.currentActivity()
+        if (activity != null) {
+            try {
+                activity.startActivity(Intent(Settings.Panel.ACTION_WIFI))
+                return
+            } catch (_: Exception) {}
+        }
+    }
+    openPlatformWifiSettings()
+}
+
+private fun isValidWpaPassphrase(password: String): Boolean {
+    if (password.isEmpty()) return true
+    if (password.length in 8..63) return true
+    return password.length == 64 && password.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+}
+
+@Suppress("DEPRECATION")
+internal fun resolveConnectedWifiSsid(cm: ConnectivityManager?, wifiManager: WifiManager?): String? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cm != null) {
+        try {
+            for (net in cm.allNetworks) {
+                val caps = cm.getNetworkCapabilities(net) ?: continue
+                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+                val info = caps.transportInfo as? WifiInfo
+                val ssid = info?.ssid?.trim()?.trim('"')
+                if (!ssid.isNullOrEmpty() && !ssid.equals("<unknown ssid>", ignoreCase = true)) {
+                    return ssid
+                }
+            }
+        } catch (_: Exception) {}
+    }
+    val legacy = try {
+        wifiManager?.connectionInfo?.ssid?.trim()?.trim('"')
+    } catch (_: Exception) {
+        null
+    }
+    return legacy?.takeIf { it.isNotEmpty() && !it.equals("<unknown ssid>", ignoreCase = true) }
 }
 
 internal object AndroidBikeWifiConnector {
@@ -224,9 +282,13 @@ actual fun connectToBikeWifi(
     password: String,
     onResult: (success: Boolean, message: String) -> Unit
 ) {
-    val cleanSsid = ssid.trim()
+    val cleanSsid = ssid.trim().trim('"')
     if (cleanSsid.isEmpty()) {
         onResult(false, "SSID de la moto vacío")
+        return
+    }
+    if (!isValidWpaPassphrase(password)) {
+        onResult(false, "La clave Wi-Fi de «$cleanSsid» no es válida (debe tener entre 8 y 63 caracteres)")
         return
     }
     val ctx = AndroidAppContext.appContext ?: AndroidBikeKeysStorage.appContext
@@ -243,6 +305,7 @@ actual fun connectToBikeWifi(
     }
 
     AndroidBikeWifiConnector.ensurePassiveWifiMonitor(cm)
+    AndroidBikeWifiConnector.syncActiveWifiNetwork(cm)
 
     if (password.isNotEmpty()) {
         try {
@@ -251,30 +314,26 @@ actual fun connectToBikeWifi(
         } catch (_: Exception) {}
     }
 
-    // Si ya estamos conectados a ese SSID o al rango IP de la moto, solo enlazamos sockets sin abrir diálogos.
+    // Si ya estamos conectados a ese SSID exacto, enlazamos sockets sin abrir paneles del sistema.
     try {
-        val currentSsid = wifiManager.connectionInfo?.ssid?.trim('"').orEmpty()
-        val activeWifi = cm.allNetworks.firstOrNull { net ->
-            cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        }
-        if (activeWifi != null) {
-            AndroidSocketBinder.wifiNetwork = activeWifi
-        }
+        val currentSsid = resolveConnectedWifiSsid(cm, wifiManager).orEmpty()
         if (currentSsid.equals(cleanSsid, ignoreCase = true)) {
+            AndroidBikeWifiConnector.onWifiChanged?.invoke()
             onResult(true, "Ya conectado al Wi-Fi de la moto ($cleanSsid)")
             return
         }
     } catch (_: Exception) {}
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        // Registrar sugerencia Wi-Fi del sistema en segundo plano (sin usar WifiNetworkSpecifier,
-        // que abre el selector «elegir un dispositivo» y corta el Wi-Fi actual).
         var suggestion: WifiNetworkSuggestion? = null
         try {
             val suggestionBuilder = WifiNetworkSuggestion.Builder()
                 .setSsid(cleanSsid)
                 .setIsAppInteractionRequired(false)
                 .setPriority(100)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                suggestionBuilder.setIsInitialAutojoinEnabled(true)
+            }
             if (password.isNotEmpty()) {
                 suggestionBuilder.setWpa2Passphrase(password)
             }
@@ -292,30 +351,74 @@ actual fun connectToBikeWifi(
             } catch (_: Exception) {}
         } catch (_: Exception) {}
 
-        // En Android 11+ (API 30+), ofrecer guardar la red directamente en los Ajustes Wi-Fi del sistema
-        // para que el móvil se conecte siempre automáticamente al encender la moto.
+        // En Android 11+ (API 30+), ACTION_WIFI_ADD_NETWORKS DEBE lanzarse con startActivityForResult
+        // desde la Activity (sin FLAG_ACTIVITY_NEW_TASK), ya que Android valida getCallingPackage().
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && suggestion != null) {
-            try {
-                val addIntent = Intent(Settings.ACTION_WIFI_ADD_NETWORKS).apply {
-                    putParcelableArrayListExtra(
-                        Settings.EXTRA_WIFI_NETWORK_LIST,
-                        arrayListOf(suggestion)
-                    )
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                ctx.startActivity(addIntent)
-                onResult(
-                    true,
-                    "Guarda «$cleanSsid» en el aviso de Android para que el móvil se conecte solo al encender la moto"
+            val addIntent = Intent(Settings.ACTION_WIFI_ADD_NETWORKS).apply {
+                putParcelableArrayListExtra(
+                    Settings.EXTRA_WIFI_NETWORK_LIST,
+                    arrayListOf(suggestion)
                 )
+            }
+            val launched = AndroidAppContext.launchWifiAddNetworks(addIntent) { resultCode, data ->
+                val resultCodes = data?.getIntegerArrayListExtra(Settings.EXTRA_WIFI_NETWORK_RESULT_LIST)
+                val firstCode = resultCodes?.firstOrNull() ?: -1
+                val savedOrExists = resultCode == Activity.RESULT_OK && (
+                    firstCode == Settings.ADD_WIFI_RESULT_SUCCESS ||
+                        firstCode == Settings.ADD_WIFI_RESULT_ALREADY_EXISTS ||
+                        resultCodes == null
+                    )
+
+                if (savedOrExists) {
+                    CoroutineScope(Dispatchers.Main).launch {
+                        try {
+                            wifiManager.startScan()
+                        } catch (_: Exception) {}
+
+                        var joinedBikeWifi = false
+                        val targetQr = BikeQr(cleanSsid, cleanSsid, password, "", "")
+                        for (attempt in 0 until 4) {
+                            delay(450L)
+                            AndroidBikeWifiConnector.syncActiveWifiNetwork(cm)
+                            val activeSsid = resolveConnectedWifiSsid(cm, wifiManager).orEmpty()
+                            val snap = getWifiSnapshot()
+                            if (activeSsid.equals(cleanSsid, ignoreCase = true) ||
+                                (activeSsid.isEmpty() && snap?.isLikelyBikeWifi(targetQr) == true)
+                            ) {
+                                joinedBikeWifi = true
+                                break
+                            }
+                        }
+
+                        if (joinedBikeWifi) {
+                            AndroidBikeWifiConnector.onWifiChanged?.invoke()
+                            onResult(true, "Conectado al Wi-Fi de la moto ($cleanSsid)")
+                        } else {
+                            openInlineWifiPanelOrSettings()
+                            val msg = if (firstCode == Settings.ADD_WIFI_RESULT_ALREADY_EXISTS) {
+                                "«$cleanSsid» ya está guardada. Selecciónala en el panel Wi-Fi para conectar con la moto."
+                            } else {
+                                "Red «$cleanSsid» guardada. Selecciónala en el panel Wi-Fi si tu móvil sigue en otra red."
+                            }
+                            onResult(true, msg)
+                        }
+                    }
+                } else {
+                    openInlineWifiPanelOrSettings()
+                    val passHint = if (password.isNotEmpty()) " (clave $password copiada)" else ""
+                    onResult(true, "Selecciona «$cleanSsid» en el panel Wi-Fi$passHint")
+                }
+            }
+            if (launched) {
                 return
-            } catch (_: Exception) {}
+            }
         }
 
-        openPlatformWifiSettings()
+        openInlineWifiPanelOrSettings()
+        val passHint = if (password.isNotEmpty()) " y clave $password copiada" else ""
         onResult(
             true,
-            "Red «$cleanSsid» registrada y clave $password copiada. Conéctate una vez en Ajustes Wi-Fi."
+            "Red «$cleanSsid» registrada$passHint. Selecciónala en el panel Wi-Fi."
         )
     } else {
         // Android 8/9: WifiConfiguration clásico
@@ -352,8 +455,8 @@ actual fun connectToBikeWifi(
 
 @Suppress("DEPRECATION")
 actual fun nudgeBikeWifiReconnect(ssid: String, password: String) {
-    val cleanSsid = ssid.trim()
-    if (cleanSsid.isEmpty()) return
+    val cleanSsid = ssid.trim().trim('"')
+    if (cleanSsid.isEmpty() || !isValidWpaPassphrase(password)) return
     val ctx = AndroidAppContext.appContext ?: AndroidBikeKeysStorage.appContext ?: return
     val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     val wifiManager = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -375,6 +478,9 @@ actual fun nudgeBikeWifiReconnect(ssid: String, password: String) {
                         .setSsid(cleanSsid)
                         .setIsAppInteractionRequired(false)
                         .setPriority(100)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        suggestionBuilder.setIsInitialAutojoinEnabled(true)
+                    }
                     if (password.isNotEmpty()) {
                         suggestionBuilder.setWpa2Passphrase(password)
                     }
@@ -405,6 +511,7 @@ private fun AndroidQrScannerDialog(
     title: String,
     hint: String,
     manualButtonLabel: String,
+    requireBikeWifiQr: Boolean,
     onQrDetected: (String) -> Unit,
     onManualFallback: () -> Unit,
     onError: (String) -> Unit,
@@ -419,6 +526,15 @@ private fun AndroidQrScannerDialog(
     var torchEnabled by remember { mutableStateOf(false) }
     var hasFlash by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var wrongQrNotice by remember { mutableStateOf<String?>(null) }
+    var wrongQrSeq by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(wrongQrSeq) {
+        if (wrongQrNotice != null) {
+            delay(2800L)
+            wrongQrNotice = null
+        }
+    }
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -467,9 +583,23 @@ private fun AndroidQrScannerDialog(
                             imageProxy = imageProxy,
                             decoder = qrDecoder,
                             handled = handled,
+                            requireBikeWifiQr = requireBikeWifiQr,
                             onDetected = { raw ->
                                 mainExecutor.execute {
                                     currentDetected(raw)
+                                }
+                            },
+                            onNonBikeQrSeen = { raw ->
+                                mainExecutor.execute {
+                                    val msg = if (BikeQr.isAppDownloadOnlyQr(raw)) {
+                                        "Ese QR es solo de descarga de la app · Apunta al QR de conexión Wi-Fi"
+                                    } else {
+                                        "Ese QR no contiene el Wi-Fi de la moto · Apunta al QR de conexión"
+                                    }
+                                    if (wrongQrNotice != msg) {
+                                        wrongQrNotice = msg
+                                    }
+                                    wrongQrSeq++
                                 }
                             }
                         )
@@ -493,6 +623,25 @@ private fun AndroidQrScannerDialog(
                     )
                     boundCamera = camera
                     hasFlash = camera.cameraInfo.hasFlashUnit()
+
+                    // Enfoque y fotometría (AF + AE) en el recuadro central para evitar que el brillo del TFT queme el QR
+                    previewView.post {
+                        if (isDisposed) return@post
+                        runCatching {
+                            val w = previewView.width.toFloat()
+                            val h = previewView.height.toFloat()
+                            if (w > 0f && h > 0f) {
+                                val point = previewView.meteringPointFactory.createPoint(w * 0.5f, h * 0.48f)
+                                val action = FocusMeteringAction.Builder(
+                                    point,
+                                    FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                                )
+                                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                    .build()
+                                camera.cameraControl.startFocusAndMetering(action)
+                            }
+                        }
+                    }
                 } catch (e: Exception) {
                     if (!isDisposed) {
                         currentError("No se pudo abrir la cámara: ${e.message ?: "Error desconocido"}")
@@ -526,7 +675,23 @@ private fun AndroidQrScannerDialog(
         ) {
             AndroidView(
                 factory = { previewView },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures { tapOffset ->
+                            val cam = boundCamera ?: return@detectTapGestures
+                            runCatching {
+                                val pt = previewView.meteringPointFactory.createPoint(tapOffset.x, tapOffset.y)
+                                val action = FocusMeteringAction.Builder(
+                                    pt,
+                                    FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                                )
+                                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                    .build()
+                                cam.cameraControl.startFocusAndMetering(action)
+                            }
+                        }
+                    }
             )
 
             // Máscara oscura con recorte central + esquinas de enfoque azules
@@ -663,6 +828,24 @@ private fun AndroidQrScannerDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val activeNotice = wrongQrNotice
+                if (activeNotice != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(EnduPalette.Warning.copy(alpha = 0.92f))
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = activeNotice,
+                            color = Color(0xFF0E1117),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
                 Text(
                     text = hint,
                     color = Color.White,
@@ -700,7 +883,6 @@ private class ZxingQrDecoder {
         DecodeHintType.TRY_HARDER to true
     )
     private var yBuffer = ByteArray(0)
-    private var frameCounter = 0
 
     fun decode(imageProxy: ImageProxy): String? {
         val plane = imageProxy.planes.firstOrNull() ?: return null
@@ -715,12 +897,13 @@ private class ZxingQrDecoder {
 
         val buf = plane.buffer
         val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride.coerceAtLeast(1)
         buf.rewind()
         val remaining = buf.remaining()
 
-        if (rowStride == width && remaining >= needed) {
+        if (pixelStride == 1 && rowStride == width && remaining >= needed) {
             buf.get(yBuffer, 0, needed)
-        } else {
+        } else if (pixelStride == 1) {
             var dstOffset = 0
             for (row in 0 until height) {
                 val srcPos = row * rowStride
@@ -728,6 +911,15 @@ private class ZxingQrDecoder {
                 buf.position(srcPos)
                 buf.get(yBuffer, dstOffset, width)
                 dstOffset += width
+            }
+        } else {
+            var dstOffset = 0
+            for (row in 0 until height) {
+                val rowBase = row * rowStride
+                if (rowBase + (width - 1) * pixelStride >= remaining) return null
+                for (col in 0 until width) {
+                    yBuffer[dstOffset++] = buf.get(rowBase + col * pixelStride)
+                }
             }
         }
 
@@ -741,33 +933,42 @@ private class ZxingQrDecoder {
             height,
             false
         )
-        val invertThisFrame = (frameCounter++ and 1) == 1
-        val fullSource: LuminanceSource = if (invertThisFrame) baseSource.invert() else baseSource
-        tryDecodeSource(fullSource, useGlobal = false)?.let { return it }
+        // 1. Escaneo completo estándar e invertido (para TFTs con tema oscuro y QR blanco)
+        tryDecodeSource(baseSource, useGlobal = false)?.let { return it }
         tryDecodeSource(baseSource, useGlobal = true)?.let { return it }
+        tryDecodeSource(baseSource.invert(), useGlobal = false)?.let { return it }
 
-        // Segundo paso específico para pantallas TFT (borde blanco de solo 1 módulo y brillo LCD):
-        // recortamos el visor central y añadimos quiet zone blanco artificial de 24 px + umbralizado.
-        val boxSide = (minOf(width, height) * 0.64f).toInt().coerceIn(120, minOf(width, height))
+        // 2. Recorte central con quiet-zone artificial de 24 px y umbralizado adaptativo de contraste
+        // para pantallas TFT con borde blanco estrecho, deslumbramiento nocturno o sol directo.
+        val boxSide = (minOf(width, height) * 0.68f).toInt().coerceIn(120, minOf(width, height))
         val pad = 24
         val paddedSide = boxSide + pad * 2
         val startX = (width - boxSide) / 2
         val startY = (height - boxSide) / 2
-        val rawCropped = ByteArray(paddedSide * paddedSide) { 0xFF.toByte() }
-        val threshHigh = ByteArray(paddedSide * paddedSide) { 0xFF.toByte() }
+        val totalPadded = paddedSide * paddedSide
+        val rawCroppedWhitePad = ByteArray(totalPadded) { 0xFF.toByte() }
+        val rawCroppedBlackPad = ByteArray(totalPadded) { 0x00.toByte() }
+
+        var minLum = 255
+        var maxLum = 0
+        var sumLum = 0L
 
         for (r in 0 until boxSide) {
             val srcRow = (startY + r) * width + startX
             val dstRow = (r + pad) * paddedSide + pad
             for (c in 0 until boxSide) {
                 val lum = yBuffer[srcRow + c].toInt() and 0xFF
-                rawCropped[dstRow + c] = lum.toByte()
-                threshHigh[dstRow + c] = if (lum >= 158) 0xFF.toByte() else 0x00.toByte()
+                val b = lum.toByte()
+                rawCroppedWhitePad[dstRow + c] = b
+                rawCroppedBlackPad[dstRow + c] = b
+                if (lum < minLum) minLum = lum
+                if (lum > maxLum) maxLum = lum
+                sumLum += lum
             }
         }
 
         val paddedSource = PlanarYUVLuminanceSource(
-            rawCropped,
+            rawCroppedWhitePad,
             paddedSide,
             paddedSide,
             0,
@@ -779,8 +980,20 @@ private class ZxingQrDecoder {
         tryDecodeSource(paddedSource, useGlobal = false)?.let { return it }
         tryDecodeSource(paddedSource, useGlobal = true)?.let { return it }
 
-        val threshSource = PlanarYUVLuminanceSource(
-            threshHigh,
+        // Umbral adaptativo (punto medio real min/max + media local) contra pantallas TFT quemadas u oscuras
+        val midThresh = ((minLum + maxLum) / 2).coerceIn(45, 225)
+        val meanThresh = ((sumLum / (boxSide.toLong() * boxSide.toLong())).toInt() + 10).coerceIn(45, 225)
+        val threshBuf = ByteArray(totalPadded) { 0xFF.toByte() }
+
+        for (r in 0 until boxSide) {
+            val dstRow = (r + pad) * paddedSide + pad
+            for (c in 0 until boxSide) {
+                val lum = rawCroppedWhitePad[dstRow + c].toInt() and 0xFF
+                threshBuf[dstRow + c] = if (lum >= midThresh) 0xFF.toByte() else 0x00.toByte()
+            }
+        }
+        val midThreshSource = PlanarYUVLuminanceSource(
+            threshBuf,
             paddedSide,
             paddedSide,
             0,
@@ -789,7 +1002,41 @@ private class ZxingQrDecoder {
             paddedSide,
             false
         )
-        return tryDecodeSource(threshSource, useGlobal = false)
+        tryDecodeSource(midThreshSource, useGlobal = false)?.let { return it }
+
+        if (kotlin.math.abs(meanThresh - midThresh) >= 10) {
+            for (r in 0 until boxSide) {
+                val dstRow = (r + pad) * paddedSide + pad
+                for (c in 0 until boxSide) {
+                    val lum = rawCroppedWhitePad[dstRow + c].toInt() and 0xFF
+                    threshBuf[dstRow + c] = if (lum >= meanThresh) 0xFF.toByte() else 0x00.toByte()
+                }
+            }
+            val meanThreshSource = PlanarYUVLuminanceSource(
+                threshBuf,
+                paddedSide,
+                paddedSide,
+                0,
+                0,
+                paddedSide,
+                paddedSide,
+                false
+            )
+            tryDecodeSource(meanThreshSource, useGlobal = false)?.let { return it }
+        }
+
+        // TFT en modo noche (QR blanco sobre fondo oscuro sin margen oscuro suficiente)
+        val darkPaddedSource = PlanarYUVLuminanceSource(
+            rawCroppedBlackPad,
+            paddedSide,
+            paddedSide,
+            0,
+            0,
+            paddedSide,
+            paddedSide,
+            false
+        )
+        return tryDecodeSource(darkPaddedSource.invert(), useGlobal = false)
     }
 
     private fun tryDecodeSource(source: LuminanceSource, useGlobal: Boolean): String? {
@@ -809,12 +1056,18 @@ private fun analyzeQrFrame(
     imageProxy: ImageProxy,
     decoder: ZxingQrDecoder,
     handled: AtomicBoolean,
-    onDetected: (String) -> Unit
+    requireBikeWifiQr: Boolean,
+    onDetected: (String) -> Unit,
+    onNonBikeQrSeen: (String) -> Unit
 ) {
     try {
         if (handled.get()) return
-        val raw = decoder.decode(imageProxy)
-        if (raw != null && handled.compareAndSet(false, true)) {
+        val raw = decoder.decode(imageProxy) ?: return
+        if (requireBikeWifiQr && BikeQr.parse(raw) == null) {
+            onNonBikeQrSeen(raw)
+            return
+        }
+        if (handled.compareAndSet(false, true)) {
             onDetected(raw)
         }
     } finally {

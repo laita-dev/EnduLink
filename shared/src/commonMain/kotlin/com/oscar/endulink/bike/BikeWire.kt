@@ -214,7 +214,8 @@ data class PictureRequest(
     val orientation: Int,
     val displayId: Int,
     val extended: Int,
-    val signedId: String
+    val signedId: String,
+    val hasExplicitBitRate: Boolean = true
 ) {
     val encodedWidth: Int get() = width and 15.inv()
     val encodedHeight: Int get() = height and 15.inv()
@@ -241,7 +242,7 @@ data class PictureRequest(
             val rawEnc = body.readInt32LE(8)
             val encoder = if (rawEnc == 0) 1 else rawEnc
             val rawBitrate = body.readInt32LE(20)
-            val bitRate = if (rawBitrate == 0) 3_000_000 else rawBitrate
+            val bitRate = if (rawBitrate <= 0) 3_000_000 else rawBitrate
 
             var orientation = 0
             var displayId = 0
@@ -265,7 +266,8 @@ data class PictureRequest(
                 orientation = orientation,
                 displayId = displayId,
                 extended = extended,
-                signedId = signedId
+                signedId = signedId,
+                hasExplicitBitRate = rawBitrate > 0
             )
         }
     }

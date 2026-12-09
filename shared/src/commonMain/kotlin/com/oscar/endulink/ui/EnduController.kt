@@ -423,27 +423,35 @@ class EnduController {
         scope.launch {
             var tick = 0
             var wasOnBikeWifi = false
+            var consecutiveOffBikeWifiTicks = 0
             while (isActive) {
                 val pollIntervalTicks = if (_bikeState.value == BikeState.SHOWING) 2 else 1
                 if (tick % pollIntervalTicks == 0) {
                     val snap = getWifiSnapshot()
                     _wifiSnapshot.value = snap
-                    val onBikeWifi = snap?.isLikelyBikeWifi(_bikeQr.value, lastConnectedBikeGateway) == true
-                    if (!onBikeWifi && wasOnBikeWifi) {
-                        val curBikeState = _bikeState.value
-                        if (bikeLink?.isOpen == true && (curBikeState == BikeState.SHOWING || curBikeState == BikeState.GREETED)) {
-                            logBike("Wi-Fi de la moto perdido · Cerrando sesión TCP activa...")
-                            bikeLink?.dropActiveSession("Wi-Fi de la moto desconectado")
+                    val onBikeWifi = isStillOnActiveBikeNetwork(snap)
+                    if (!onBikeWifi) {
+                        consecutiveOffBikeWifiTicks++
+                        if (wasOnBikeWifi && consecutiveOffBikeWifiTicks >= 2) {
+                            wasOnBikeWifi = false
+                            val curBikeState = _bikeState.value
+                            if (bikeLink?.isOpen == true && (curBikeState == BikeState.SHOWING || curBikeState == BikeState.GREETED)) {
+                                logBike("Wi-Fi de la moto perdido · Cerrando sesión TCP activa...")
+                                bikeLink?.dropActiveSession("Wi-Fi de la moto desconectado")
+                            }
                         }
-                    } else if (onBikeWifi && !wasOnBikeWifi) {
-                        if (bikeLink?.isOpen == true && _bikeState.value == BikeState.LISTENING) {
-                            bikeSearchResetAtMs = Clock.System.now().toEpochMilliseconds()
-                            forceImmediateKnock = true
-                            updateBackgroundKeepAlive()
-                            bikeSupervisorWake.trySend(Unit)
+                    } else {
+                        consecutiveOffBikeWifiTicks = 0
+                        if (!wasOnBikeWifi) {
+                            if (bikeLink?.isOpen == true && _bikeState.value == BikeState.LISTENING) {
+                                bikeSearchResetAtMs = Clock.System.now().toEpochMilliseconds()
+                                forceImmediateKnock = true
+                                updateBackgroundKeepAlive()
+                                bikeSupervisorWake.trySend(Unit)
+                            }
                         }
+                        wasOnBikeWifi = true
                     }
-                    wasOnBikeWifi = onBikeWifi
                 }
                 if (_isRecording.value) {
                     _recordingStats.value = getRecordingStats()
@@ -456,7 +464,7 @@ class EnduController {
             }
         }
 
-        // Sincronización reactiva de progreso GPX, pendientes próximas y luz solar hacia móvil y TFT
+        // Sincronización reactiva de progreso GPX, próximo giro, pendientes próximas y luz solar hacia móvil y TFT
         scope.launch {
             combine(
                 _activeRouteFlow,
@@ -464,9 +472,11 @@ class EnduController {
                 _approachRoadRoute,
                 _destinationRouteOptions,
                 _rideSettings
-            ) { _, _, _, _, _ -> Unit }.collect {
-                recomputeRideInfo(forceSunRefresh = false)
-            }
+            ) { _, _, _, _, _ -> Unit }
+                .combine(_isNavigating) { _, _ -> Unit }
+                .collect {
+                    recomputeRideInfo(forceSunRefresh = false)
+                }
         }
 
         // Canal ligero de alta frecuencia para rotación fluida del mapa en modo giroscopio (sin disparar cálculos GPS)
@@ -753,6 +763,21 @@ class EnduController {
         locationProvider.setHeadingFastMode(_followMode.value == MapFollowMode.FOLLOW_HEADING)
     }
 
+    private fun ipv4SubnetPrefix(ip: String?): String? {
+        val clean = ip?.trim()?.removePrefix("::ffff:") ?: return null
+        val parts = clean.split(".")
+        return if (parts.size == 4) "${parts[0]}.${parts[1]}.${parts[2]}." else null
+    }
+
+    private fun isStillOnActiveBikeNetwork(snap: WifiSnapshot?): Boolean {
+        if (snap == null) return false
+        if (snap.isLikelyBikeWifi(_bikeQr.value, lastConnectedBikeGateway)) return true
+        val activeRemote = bikeLink?.lastBikeIp ?: lastConnectedBikeIp
+        val phonePrefix = ipv4SubnetPrefix(snap.phoneIP)
+        val bikePrefix = ipv4SubnetPrefix(activeRemote)
+        return phonePrefix != null && phonePrefix == bikePrefix
+    }
+
     private fun onPlatformWifiChanged() {
         scope.launch(Dispatchers.IO) {
             val snap = getWifiSnapshot()
@@ -760,11 +785,18 @@ class EnduController {
             val link = bikeLink ?: return@launch
             if (!link.isOpen) return@launch
 
-            val onBikeWifi = snap?.isLikelyBikeWifi(_bikeQr.value, lastConnectedBikeGateway) == true
+            val onBikeWifi = isStillOnActiveBikeNetwork(snap)
             val curState = _bikeState.value
             if (!onBikeWifi && (curState == BikeState.SHOWING || curState == BikeState.GREETED)) {
-                logBike("Cambio de Wi-Fi detectado sin red de la moto · Reiniciando sesión TCP...")
-                link.dropActiveSession("Wi-Fi de la moto desconectado")
+                // Debounce breve para ignorar micro-cortes de renovación DHCP o bloqueo de pantalla
+                delay(850L)
+                val rechecked = getWifiSnapshot()
+                _wifiSnapshot.value = rechecked
+                val stillActive = (_bikeState.value == BikeState.SHOWING || _bikeState.value == BikeState.GREETED)
+                if (link.isOpen && stillActive && !isStillOnActiveBikeNetwork(rechecked)) {
+                    logBike("Cambio de Wi-Fi confirmado sin red de la moto · Reiniciando sesión TCP...")
+                    link.dropActiveSession("Wi-Fi de la moto desconectado")
+                }
             } else if (curState == BikeState.LISTENING && snap != null) {
                 bikeSearchResetAtMs = Clock.System.now().toEpochMilliseconds()
                 forceImmediateKnock = true
@@ -953,12 +985,24 @@ class EnduController {
             lastSunWarnMinutes = settings.sunsetWarningMinutes
         }
 
+        val activeRoad = destinationRoadRoute ?: _approachRoadRoute.value
+        val nextTurn = if (settings.showNextTurnCue && _isNavigating.value) {
+            activeRoad?.currentTurnCue(riderCoord)
+                ?: TrackTurnAnalyzer.computeNextTurn(
+                    route = activeGpx,
+                    trackProgress = effectiveTp
+                )
+        } else {
+            null
+        }
+
         RideInfoHub.update {
             RideInfo(
                 settings = settings,
                 progress = progress,
                 slope = slope,
-                daylight = cachedDaylight
+                daylight = cachedDaylight,
+                nextTurn = nextTurn
             )
         }
     }
@@ -1913,6 +1957,7 @@ class EnduController {
         if (bikeLink?.isOpen == true) {
             _bikeSearchRemainingSeconds.value = 180
             updateBackgroundKeepAlive()
+            bikeSupervisorWake.trySend(Unit)
             return
         }
 
@@ -2148,20 +2193,27 @@ class EnduController {
     fun saveScannedQr(text: String): Boolean {
         val parsed = BikeQr.parse(text)
         if (parsed != null) {
+            if (!parsed.hasValidWpaPassword) {
+                logBike("Clave Wi-Fi inválida en QR (${parsed.password.length} caracteres)")
+                return false
+            }
             _bikeQr.value = parsed
             persistSettings()
             logBike("QR reconocido: ${parsed.name} (SSID: ${parsed.ssid})")
             _statusBannerMessage.value = "QR reconocido · Conectando a «${parsed.ssid}»..."
+            startBikeStream()
             connectToBikeWifi(parsed.ssid, parsed.password) { ok, message ->
                 logBike(message)
                 if (ok) {
                     _wifiSnapshot.value = getWifiSnapshot()
+                    bikeSearchResetAtMs = Clock.System.now().toEpochMilliseconds()
+                    forceImmediateKnock = true
+                    bikeSupervisorWake.trySend(Unit)
                 } else {
                     _statusBannerMessage.value = message
                 }
                 showPlatformToast(message)
             }
-            startBikeStream()
             return true
         }
         return false
@@ -2432,7 +2484,9 @@ class EnduController {
     }
 
     fun setBikeBitrate(bitrateKbps: Int) {
+        if (_bikeMapConfig.value.bitrateKbps == bitrateKbps) return
         _bikeMapConfig.value = _bikeMapConfig.value.copy(bitrateKbps = bitrateKbps)
+        encoder?.refreshTargetBitrate()
         persistSettings()
     }
 

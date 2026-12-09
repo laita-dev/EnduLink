@@ -1,11 +1,15 @@
 package com.oscar.endulink.bike
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Datos contenidos en el código QR de la pantalla EasyConn de la moto (ej. Rieju Aventura 500, CFMoto, etc.):
+ * Datos contenidos en el código QR de la pantalla EasyConn de la moto (ej. Rieju Aventura 500, CFMoto, Voge, etc.):
  * `http://www.carbit.com.cn/down6/...?modelid=37512&sn=XXXX&action=9&ssid=DIRECT-HJ-5G-XXXXXX&pwd=xxxxxxxx&auth=WPA-PSK&name=HJ-5G-XXXXXX`
- * También soporta códigos estándar `WIFI:T:WPA;S:...;P:...;;`.
+ * También soporta códigos estándar `WIFI:T:WPA;S:...;P:...;;`, JSON de emparejamiento y códigos `HJ-XXXXXX` / `DIRECT-...`.
  */
 @Serializable
 data class BikeQr(
@@ -15,39 +19,107 @@ data class BikeQr(
     val model: String,
     val serial: String
 ) {
+    val hasValidWpaPassword: Boolean
+        get() = password.isEmpty() || password.length in 8..63 ||
+            (password.length == 64 && password.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' })
+
     companion object {
-        fun parse(text: String): BikeQr? {
+        /**
+         * Detecta si el texto escaneado corresponde al QR secundario de «Descargar App» que muchas
+         * pantallas TFT muestran junto al QR de conexión Wi-Fi (sin parámetros SSID/clave).
+         */
+        fun isAppDownloadOnlyQr(text: String): Boolean {
             val trimmed = text.trim()
+            if (trimmed.isEmpty() || parse(trimmed) != null) return false
+            val lower = trimmed.lowercase()
+            return lower.startsWith("http://") || lower.startsWith("https://")
+        }
+
+        fun parse(text: String): BikeQr? {
+            val trimmed = text.trim().trim('\uFEFF')
             if (trimmed.isEmpty()) return null
 
             if (trimmed.startsWith("WIFI:", ignoreCase = true)) {
                 return parseStandardWifiQr(trimmed)
             }
 
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                parseJsonQr(trimmed)?.let { return it }
+            }
+
             val qIndex = trimmed.indexOf('?')
             val hashIndex = trimmed.indexOf('#')
-            val queryStart = when {
-                qIndex != -1 -> qIndex + 1
-                hashIndex != -1 && trimmed.indexOf('=', hashIndex) != -1 -> hashIndex + 1
-                else -> -1
+            val segments = mutableListOf<String>()
+            if (qIndex != -1) {
+                if (hashIndex > qIndex) {
+                    segments.add(trimmed.substring(qIndex + 1, hashIndex))
+                    val frag = trimmed.substring(hashIndex + 1).removePrefix("?")
+                    if (frag.contains('=')) segments.add(frag)
+                } else {
+                    segments.add(trimmed.substring(qIndex + 1))
+                }
+            } else if (hashIndex != -1 && trimmed.indexOf('=', hashIndex) != -1) {
+                segments.add(trimmed.substring(hashIndex + 1).removePrefix("?"))
             }
-            if (queryStart == -1) {
+
+            if (segments.isEmpty()) {
                 return parseAccountOrSsidCode(trimmed)
             }
-            val query = trimmed.substring(queryStart)
-            if (query.isEmpty()) return null
 
             val fields = mutableMapOf<String, String>()
-            for (pair in query.split("&")) {
-                val parts = pair.split("=", limit = 2)
-                if (parts.isEmpty() || parts[0].isEmpty()) continue
-                val rawVal = if (parts.size > 1) parts[1] else ""
-                val decoded = decodeUrlComponent(rawVal.replace("+", " "))
-                fields[parts[0].lowercase()] = decoded
+            for (segment in segments) {
+                if (segment.isEmpty()) continue
+                for (pair in segment.split("&")) {
+                    val parts = pair.split("=", limit = 2)
+                    if (parts.isEmpty() || parts[0].isEmpty()) continue
+                    val key = decodeUrlComponent(parts[0].trim()).lowercase()
+                    val rawVal = if (parts.size > 1) parts[1] else ""
+                    val decoded = decodeUrlComponent(rawVal.replace("+", " "))
+                    if (key.isNotEmpty() && !fields.containsKey(key)) {
+                        fields[key] = decoded
+                    }
+                }
             }
 
-            val ssidRaw = fields["ssid"]?.trim().orEmpty()
-            val nameRaw = fields["name"]?.trim().orEmpty()
+            return buildFromFieldMap(fields)
+        }
+
+        private fun parseJsonQr(rawJson: String): BikeQr? {
+            return try {
+                val obj = Json.parseToJsonElement(rawJson).jsonObject
+                val fields = mutableMapOf<String, String>()
+                for ((k, v) in obj) {
+                    val str = runCatching { v.jsonPrimitive.contentOrNull }.getOrNull()
+                    if (str != null) {
+                        fields[k.trim().lowercase()] = str
+                    }
+                }
+                buildFromFieldMap(fields)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun buildFromFieldMap(fields: Map<String, String>): BikeQr? {
+            val ssidRaw = firstNonBlank(
+                fields["ssid"],
+                fields["wifissid"],
+                fields["wifi_ssid"],
+                fields["wifiname"],
+                fields["wifi_name"],
+                fields["ap_ssid"],
+                fields["apname"]
+            ).trim('"')
+
+            val nameRaw = firstNonBlank(
+                fields["name"],
+                fields["devname"],
+                fields["devicename"],
+                fields["device_name"],
+                fields["btname"],
+                fields["blename"]
+            ).trim('"')
+
             val resolvedName = when {
                 nameRaw.isNotEmpty() -> nameRaw
                 ssidRaw.startsWith("DIRECT-", ignoreCase = true) -> ssidRaw.substring(7)
@@ -63,9 +135,22 @@ data class BikeQr(
                 else -> "DIRECT-$resolvedName"
             }
 
-            val rawPassword = (fields["pwd"] ?: fields["password"] ?: fields["pw"]).orEmpty()
-            val authMode = fields["auth"]?.trim()?.uppercase().orEmpty()
-            val resolvedPassword = if (rawPassword.isEmpty() && authMode != "OPEN" && authMode != "NONE") {
+            val rawPassword = (
+                fields["pwd"]
+                    ?: fields["password"]
+                    ?: fields["pw"]
+                    ?: fields["pass"]
+                    ?: fields["wifipwd"]
+                    ?: fields["wifi_pwd"]
+                    ?: fields["psk"]
+                    ?: fields["key"]
+                ).orEmpty().trim()
+            val authMode = (fields["auth"] ?: fields["security"] ?: fields["enc"])
+                ?.trim()
+                ?.uppercase()
+                .orEmpty()
+            val isOpenAuth = authMode == "OPEN" || authMode == "NONE" || authMode == "NOPASS"
+            val resolvedPassword = if (rawPassword.isEmpty() && !isOpenAuth) {
                 "12345678"
             } else {
                 rawPassword
@@ -75,23 +160,35 @@ data class BikeQr(
                 name = resolvedName,
                 ssid = resolvedSsid,
                 password = resolvedPassword,
-                model = fields["modelid"] ?: "",
-                serial = fields["sn"] ?: ""
+                model = firstNonBlank(fields["modelid"], fields["model"], fields["channel"]),
+                serial = firstNonBlank(fields["sn"], fields["serial"], fields["uuid"])
             )
         }
 
+        private fun firstNonBlank(vararg values: String?): String {
+            for (v in values) {
+                val t = v?.trim()
+                if (!t.isNullOrEmpty()) return t
+            }
+            return ""
+        }
+
         private fun parseAccountOrSsidCode(input: String): BikeQr? {
-            val cleaned = input.trim().uppercase()
-            if (cleaned.startsWith("DIRECT-")) {
-                val displayName = cleaned.removePrefix("DIRECT-").ifEmpty { cleaned }
+            val rawTrimmed = input.trim().trim('"')
+            if (rawTrimmed.startsWith("DIRECT-", ignoreCase = true)) {
+                val suffix = rawTrimmed.substring(7).trim()
+                if (suffix.isEmpty()) return null
+                // Preservar mayúsculas/minúsculas exactas del SSID (802.11 distingue capitalización)
+                val exactSsid = "DIRECT-$suffix"
                 return BikeQr(
-                    name = displayName,
-                    ssid = cleaned,
+                    name = suffix,
+                    ssid = exactSsid,
                     password = "12345678",
                     model = "",
                     serial = ""
                 )
             }
+            val cleaned = rawTrimmed.uppercase()
             val hjMatch = Regex("^HJ-(?:5G-)?([A-Z0-9]{4,12})$").matchEntire(cleaned)
             if (hjMatch != null) {
                 val suffix = hjMatch.groupValues[1]
@@ -146,20 +243,29 @@ data class BikeQr(
             }
             if (token.isNotEmpty()) flushToken()
 
-            val ssid = fields["S"]?.trim().orEmpty()
+            val ssid = fields["S"]?.trim()?.trim('"').orEmpty()
             if (ssid.isEmpty()) return null
-            val name = ssid.removePrefix("DIRECT-").ifEmpty { ssid }
+            val name = if (ssid.startsWith("DIRECT-", ignoreCase = true)) {
+                ssid.substring(7).ifEmpty { ssid }
+            } else {
+                ssid
+            }
+            val auth = fields["T"]?.trim()?.uppercase().orEmpty()
+            val rawPass = fields["P"].orEmpty()
+            val pass = if (auth == "NOPASS" || auth == "NONE") "" else rawPass
             return BikeQr(
                 name = name,
                 ssid = ssid,
-                password = fields["P"].orEmpty(),
+                password = pass,
                 model = "",
                 serial = ""
             )
         }
 
         private fun decodeUrlComponent(input: String): String {
-            val sb = StringBuilder()
+            if (!input.contains('%')) return input
+            val bytes = ByteArray(input.length * 3)
+            var outLen = 0
             var i = 0
             while (i < input.length) {
                 val c = input[i]
@@ -167,15 +273,17 @@ data class BikeQr(
                     val hex = input.substring(i + 1, i + 3)
                     val code = hex.toIntOrNull(16)
                     if (code != null) {
-                        sb.append(code.toChar())
+                        bytes[outLen++] = code.toByte()
                         i += 3
                         continue
                     }
                 }
-                sb.append(c)
+                val utf8 = c.toString().encodeToByteArray()
+                utf8.copyInto(bytes, destinationOffset = outLen)
+                outLen += utf8.size
                 i++
             }
-            return sb.toString()
+            return bytes.decodeToString(0, outLen)
         }
     }
 }
