@@ -52,7 +52,7 @@ android {
         val envVersionName = project.findProperty("appVersionName") as? String
         val envVersionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull()
 
-        val resolvedVersionName = envVersionName ?: "0.5.3"
+        val resolvedVersionName = envVersionName ?: "0.5.4"
         val isPlayStoreBuild = (project.findProperty("isPlayStore") as? String)?.toBooleanStrictOrNull() ?: false
         val isTestBuild = (project.findProperty("isTestBuild") as? String)?.toBooleanStrictOrNull()
             ?: resolvedVersionName.contains("-")
@@ -62,7 +62,7 @@ android {
         val derivedVersionCode = if (versionParts.size >= 3) {
             versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2] + 2
         } else {
-            505
+            506
         }
 
         applicationId = if (isTestBuild && !isPlayStoreBuild) "com.laitadev.endulink.test" else "com.laitadev.endulink"
@@ -73,7 +73,7 @@ android {
         resourceConfigurations += listOf("es", "en")
     }
 
-    val resolvedVersionForManifest = (project.findProperty("appVersionName") as? String) ?: "0.5.3"
+    val resolvedVersionForManifest = (project.findProperty("appVersionName") as? String) ?: "0.5.4"
     val isPlayStoreVariant = (project.findProperty("isPlayStore") as? String)?.toBooleanStrictOrNull() ?: false
     val isTestVariant = (project.findProperty("isTestBuild") as? String)?.toBooleanStrictOrNull()
         ?: resolvedVersionForManifest.contains("-")
