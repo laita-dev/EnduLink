@@ -235,6 +235,16 @@ object AppUpdateManager {
         return "$major.$minor.$patch"
     }
 
+    /**
+     * En Android Play Console, a partir de v0.5.3 (versionCode 505) se aplica un offset +2
+     * para alinear con el código anterior en Play Console. Esta función reconstruye el SemVer real.
+     */
+    internal fun formatPlayStoreVersionCode(versionCode: Int): String? {
+        if (versionCode <= 0) return null
+        val normalized = if (versionCode >= 505) versionCode - 2 else versionCode
+        return formatVersionCode(normalized)
+    }
+
     internal fun parseAppStoreLookupResponse(
         bodyText: String,
         currentVersion: String

@@ -30,20 +30,48 @@ object AndroidAppContext {
     var appContext: Context? = null
     private var hostActivityRef: WeakReference<ComponentActivity>? = null
     private var updateLauncher: ActivityResultLauncher<IntentSenderRequest>? = null
+    private var wifiAddNetworkLauncher: ActivityResultLauncher<Intent>? = null
+    @Volatile
+    private var pendingWifiAddCallback: ((Int, Intent?) -> Unit)? = null
 
     fun attachActivity(
         activity: ComponentActivity,
-        launcher: ActivityResultLauncher<IntentSenderRequest>
+        launcher: ActivityResultLauncher<IntentSenderRequest>,
+        wifiLauncher: ActivityResultLauncher<Intent>? = null
     ) {
         appContext = activity.applicationContext
         hostActivityRef = WeakReference(activity)
         updateLauncher = launcher
+        wifiAddNetworkLauncher = wifiLauncher
     }
 
     fun detachActivity(activity: ComponentActivity) {
         if (hostActivityRef?.get() === activity) {
             hostActivityRef = null
             updateLauncher = null
+            wifiAddNetworkLauncher = null
+        }
+    }
+
+    fun dispatchWifiAddNetworkResult(resultCode: Int, data: Intent?) {
+        val cb = pendingWifiAddCallback
+        pendingWifiAddCallback = null
+        cb?.invoke(resultCode, data)
+    }
+
+    internal fun launchWifiAddNetworks(
+        intent: Intent,
+        onResult: (resultCode: Int, data: Intent?) -> Unit
+    ): Boolean {
+        val launcher = wifiAddNetworkLauncher ?: return false
+        if (hostActivityRef?.get() == null) return false
+        pendingWifiAddCallback = onResult
+        return try {
+            launcher.launch(intent)
+            true
+        } catch (_: Exception) {
+            pendingWifiAddCallback = null
+            false
         }
     }
 
@@ -107,15 +135,38 @@ actual object PlatformAppUpdater {
         return "https://play.google.com/store/apps/details?id=$packageId"
     }
 
-    private fun openPlayStoreListing(ctx: Context, packageId: String) {
+    actual fun openStoreListing(storeUrl: String?) {
+        val ctx = AndroidAppContext.appContext ?: return
+        val packageId = getAppPackageId()
+        if (!storeUrl.isNullOrBlank() && !storeUrl.contains("play.google.com/store/apps/details")) {
+            openExternalUrl(storeUrl)
+            return
+        }
+        // 1. Abrir directamente en la app oficial de Google Play Store (evita Xiaomi GetApps / navegador)
+        val playAppIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageId")).apply {
+            setPackage("com.android.vending")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            ctx.startActivity(playAppIntent)
+            return
+        } catch (_: Exception) {}
+
+        // 2. Fallback genérico market://
         val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageId")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try {
             ctx.startActivity(marketIntent)
-        } catch (_: Exception) {
-            openExternalUrl(playStoreWebUrl(packageId))
-        }
+            return
+        } catch (_: Exception) {}
+
+        // 3. Fallback web a Google Play Store
+        openExternalUrl(storeUrl?.takeIf { it.isNotBlank() } ?: playStoreWebUrl(packageId))
+    }
+
+    private fun openPlayStoreListing(ctx: Context, packageId: String) {
+        openStoreListing(playStoreWebUrl(packageId))
     }
 
     private suspend fun fetchPlayUpdateInfo(manager: PlayAppUpdateManager): Result<AppUpdateInfo> =
@@ -152,7 +203,7 @@ actual object PlatformAppUpdater {
                         info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)
                     )
                 val availableVersion = if (updateAvailable) {
-                    AppUpdateManager.formatVersionCode(info.availableVersionCode())
+                    AppUpdateManager.formatPlayStoreVersionCode(info.availableVersionCode())
                 } else {
                     null
                 }
@@ -170,15 +221,19 @@ actual object PlatformAppUpdater {
             onFailure = { err ->
                 cachedPlayUpdateInfo = null
                 if (err is InstallException) {
+                    // Si se instaló fuera de Play Store o la beta aún no responde al API in-app,
+                    // comprobamos la última versión estable publicada para poder avisar y llevar a Google Play.
+                    val fallbackRelease = AppUpdateManager.checkForUpdate().getOrNull()
+                    val hasNewer = fallbackRelease?.isNewer == true
                     Result.success(
                         StoreUpdateCheckResult(
-                            isUpdateAvailable = false,
-                            availableVersionName = null,
-                            releaseNotes = null,
+                            isUpdateAvailable = hasNewer,
+                            availableVersionName = if (hasNewer) fallbackRelease?.versionName else null,
+                            releaseNotes = if (hasNewer) fallbackRelease?.releaseNotes else null,
                             storeUrl = storeUrl,
                             canStartInAppUpdate = false,
-                            isPublishedInStore = false,
-                            statusDetail = "Instala EnduLink desde Google Play para recibir actualizaciones automáticas en la app."
+                            isPublishedInStore = hasNewer,
+                            statusDetail = "Abre Google Play para comprobar o instalar la última versión oficial de EnduLink."
                         )
                     )
                 } else {

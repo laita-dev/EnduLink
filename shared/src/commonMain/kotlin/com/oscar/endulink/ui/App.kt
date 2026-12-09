@@ -155,17 +155,23 @@ fun App() {
     var pendingRecordingStats by remember { mutableStateOf(Triple(0.0, 0.0, 0L)) }
     var showSettingsScreen by remember { mutableStateOf(false) }
     var hasUpdateAvailable by remember { mutableStateOf(false) }
+    var showAutoUpdateDialog by remember { mutableStateOf(false) }
+    var updatePromptDismissed by remember { mutableStateOf(false) }
     var routeForDetailId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        if (com.oscar.endulink.platform.PlatformAppUpdater.isStoreManagedDistribution()) {
-            com.oscar.endulink.platform.PlatformAppUpdater.checkStoreUpdate().onSuccess { info ->
-                hasUpdateAvailable = info.isUpdateAvailable
-            }
+        val available = if (com.oscar.endulink.platform.PlatformAppUpdater.isStoreManagedDistribution()) {
+            com.oscar.endulink.platform.PlatformAppUpdater.checkStoreUpdate()
+                .getOrNull()
+                ?.isUpdateAvailable == true
         } else {
-            AppUpdateManager.checkForUpdate().onSuccess { info ->
-                hasUpdateAvailable = info.isNewer
-            }
+            AppUpdateManager.checkForUpdate()
+                .getOrNull()
+                ?.isNewer == true
+        }
+        hasUpdateAvailable = available
+        if (available && !updatePromptDismissed && !isNavigating && !isRecording && !showSettingsScreen) {
+            showAutoUpdateDialog = true
         }
     }
     var routeToEditId by remember { mutableStateOf<String?>(null) }
@@ -218,6 +224,10 @@ fun App() {
     var lastBackPressTime by remember { mutableStateOf(0L) }
     PlatformBackHandler(enabled = true) {
         when {
+            showAutoUpdateDialog -> {
+                showAutoUpdateDialog = false
+                updatePromptDismissed = true
+            }
             showSettingsScreen -> showSettingsScreen = false
             showLayersPanel -> showLayersPanel = false
             showSearchSheet -> {
@@ -1249,6 +1259,16 @@ fun App() {
                         modifier = Modifier
                             .fillMaxSize()
                             .zIndex(40f)
+                    )
+                }
+
+                // Aviso proactivo de nueva versión disponible (una vez por sesión al abrir la app)
+                if (showAutoUpdateDialog && !showSettingsScreen) {
+                    AppUpdateDialog(
+                        onDismiss = {
+                            showAutoUpdateDialog = false
+                            updatePromptDismissed = true
+                        }
                     )
                 }
 

@@ -547,6 +547,12 @@ private fun StoreManagedVersionBlock(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var launchingStore by remember { mutableStateOf(false) }
 
+    val effectiveStoreName = if (!isAndroid && storeInfo?.storeUrl?.contains("testflight.apple.com", ignoreCase = true) == true) {
+        "TestFlight"
+    } else {
+        storeName
+    }
+
     fun checkStoreUpdates() {
         state = UpdateUiState.CHECKING
         errorMessage = null
@@ -638,7 +644,7 @@ private fun StoreManagedVersionBlock(
                         text = if (versionLabel != null) {
                             "Nueva versión disponible: $versionLabel"
                         } else {
-                            "Nueva versión disponible en $storeName"
+                            "Nueva versión disponible en $effectiveStoreName"
                         },
                         color = EnduPalette.TextPrimary,
                         fontSize = 13.5.sp,
@@ -665,7 +671,7 @@ private fun StoreManagedVersionBlock(
                             if (ok) {
                                 onUpdateStarted()
                             } else {
-                                errorMessage = "No se pudo iniciar la actualización en $storeName."
+                                errorMessage = "No se pudo iniciar la actualización en $effectiveStoreName."
                                 state = UpdateUiState.ERROR
                             }
                         }
@@ -683,7 +689,7 @@ private fun StoreManagedVersionBlock(
                             text = if (isAndroid && info?.canStartInAppUpdate == true) {
                                 "Actualizar desde Google Play"
                             } else {
-                                "Actualizar en $storeName"
+                                "Actualizar en $effectiveStoreName"
                             },
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
@@ -692,9 +698,9 @@ private fun StoreManagedVersionBlock(
                     }
                 }
 
-                if (isAndroid && info?.canStartInAppUpdate == true && !info.storeUrl.isNullOrBlank()) {
+                if (isAndroid && info?.canStartInAppUpdate == true) {
                     Button(
-                        onClick = { PlatformAppUpdater.openExternalUrl(info.storeUrl) },
+                        onClick = { PlatformAppUpdater.openStoreListing(info.storeUrl) },
                         colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.SurfaceHigh),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth().height(40.dp)
@@ -725,17 +731,17 @@ private fun StoreManagedVersionBlock(
                     CheckCircleIcon(color = EnduPalette.Success, size = 18.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (published) "Estás al día" else "Actualizaciones por $storeName",
+                            text = if (published) "Estás al día" else "Actualizaciones por $effectiveStoreName",
                             color = EnduPalette.TextPrimary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (published) {
-                                "Tienes la última versión disponible en $storeName (v$currentVersion)."
+                                "Tienes la última versión disponible en $effectiveStoreName (v$currentVersion)."
                             } else {
                                 info?.statusDetail
-                                    ?: "Las actualizaciones de esta edición se gestionan a través de $storeName."
+                                    ?: "Las actualizaciones de esta edición se gestionan a través de $effectiveStoreName."
                             },
                             color = EnduPalette.TextSecondary,
                             fontSize = 11.sp,
@@ -776,25 +782,18 @@ private fun StoreManagedVersionBlock(
                         }
                     }
 
-                    val storeUrl = info?.storeUrl
-                    if (!storeUrl.isNullOrBlank()) {
-                        Button(
-                            onClick = {
-                                coroutineScope.launch {
-                                    PlatformAppUpdater.startStoreUpdate(storeUrl)
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.SurfaceHigh),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(40.dp)
-                        ) {
-                            Text(
-                                text = "Abrir $storeName",
-                                color = EnduPalette.Accent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                    Button(
+                        onClick = { PlatformAppUpdater.openStoreListing(info?.storeUrl) },
+                        colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.SurfaceHigh),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f).height(40.dp)
+                    ) {
+                        Text(
+                            text = "Abrir $effectiveStoreName",
+                            color = EnduPalette.Accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -811,7 +810,7 @@ private fun StoreManagedVersionBlock(
                 ) {
                     WarningTriangleIcon(color = EnduPalette.Warning, size = 24.dp)
                     Text(
-                        text = "No se pudo consultar $storeName",
+                        text = "No se pudo consultar $effectiveStoreName",
                         color = EnduPalette.Danger,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
@@ -835,18 +834,12 @@ private fun StoreManagedVersionBlock(
                                 Text("Reintentar", color = EnduPalette.TextPrimary, fontSize = 12.sp)
                             }
                         }
-                        if (isAndroid) {
-                            Button(
-                                onClick = {
-                                    coroutineScope.launch {
-                                        PlatformAppUpdater.startStoreUpdate(null)
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.Surface),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text("Abrir $storeName", color = EnduPalette.Accent, fontSize = 12.sp)
-                            }
+                        Button(
+                            onClick = { PlatformAppUpdater.openStoreListing(storeInfo?.storeUrl) },
+                            colors = ButtonDefaults.buttonColors(containerColor = EnduPalette.Surface),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("Abrir $effectiveStoreName", color = EnduPalette.Accent, fontSize = 12.sp)
                         }
                     }
                 }
