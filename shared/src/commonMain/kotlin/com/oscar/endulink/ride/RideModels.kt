@@ -1,10 +1,12 @@
 package com.oscar.endulink.ride
 
+import com.oscar.endulink.trail.GeoCoord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
+import kotlin.math.roundToInt
 
 /**
  * Formato visual para mostrar el avance del track GPX tanto en el móvil como en la pantalla TFT.
@@ -31,7 +33,8 @@ data class RideSettings(
     val slopeWarningThresholdPct: Int = 12,
     val showSunsetWarning: Boolean = true,
     val sunsetWarningMinutes: Int = 60,
-    val gradualNightModeEnabled: Boolean = false
+    val gradualNightModeEnabled: Boolean = false,
+    val showNextTurnCue: Boolean = true
 ) {
     fun normalized(): RideSettings = copy(
         slopeWarningThresholdPct = slopeWarningThresholdPct.coerceIn(8, 25),
@@ -73,13 +76,51 @@ data class DaylightInfo(
 )
 
 /**
+ * Dirección simplificada de maniobra para representar el próximo giro en móvil y TFT.
+ */
+enum class TurnDirection {
+    STRAIGHT,
+    SLIGHT_RIGHT,
+    RIGHT,
+    SHARP_RIGHT,
+    SLIGHT_LEFT,
+    LEFT,
+    SHARP_LEFT,
+    U_TURN,
+    ROUNDABOUT,
+    ARRIVE
+}
+
+/**
+ * Indicación unificada del próximo giro tanto para rutas calculadas como para tracks GPX.
+ */
+data class NextTurnCue(
+    val direction: TurnDirection,
+    val instruction: String,
+    val distanceMeters: Int,
+    val targetCoordinate: GeoCoord
+) {
+    val isImmediate: Boolean get() = distanceMeters < 35
+
+    fun formatDistanceLabel(uppercase: Boolean = false): String {
+        val label = when {
+            distanceMeters < 35 -> "Ahora"
+            distanceMeters < 1000 -> "${((distanceMeters / 10.0).roundToInt() * 10).coerceAtLeast(10)} m"
+            else -> "${(distanceMeters / 100.0).roundToInt() / 10.0} km"
+        }
+        return if (uppercase) label.uppercase() else label
+    }
+}
+
+/**
  * Instantánea inmutable consumida tanto por la UI móvil como por el hilo de render TFT (Android e iOS).
  */
 data class RideInfo(
     val settings: RideSettings = RideSettings(),
     val progress: RouteProgressInfo? = null,
     val slope: SlopeWarning? = null,
-    val daylight: DaylightInfo? = null
+    val daylight: DaylightInfo? = null,
+    val nextTurn: NextTurnCue? = null
 ) {
     /**
      * Factor de oscurecimiento gradual nocturno [0f..0.46f].

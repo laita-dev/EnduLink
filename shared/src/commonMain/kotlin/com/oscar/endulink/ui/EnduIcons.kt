@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.oscar.endulink.ride.TurnDirection
 import com.oscar.endulink.trail.LoopDirection
 import com.oscar.endulink.trail.RouteTerrainProfile
 import kotlin.math.PI
@@ -1515,6 +1516,135 @@ fun CampTentIcon(
         drawPath(tent, color, style = Stroke(strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
         drawLine(color, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.38f, h * 0.82f), strokeW * 0.85f, StrokeCap.Round)
         drawLine(color, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.62f, h * 0.82f), strokeW * 0.85f, StrokeCap.Round)
+    }
+}
+
+@Composable
+fun TurnDirectionIcon(
+    direction: TurnDirection,
+    color: Color = EnduPalette.Accent,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val strokeW = (w * 0.14f).coerceAtLeast(1.7f.dp.toPx())
+        val stroke = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val head = w * 0.20f
+
+        when (direction) {
+            TurnDirection.STRAIGHT -> {
+                val cx = w * 0.50f
+                drawLine(color, Offset(cx, h * 0.84f), Offset(cx, h * 0.18f), strokeW, StrokeCap.Round)
+                val tip = Path().apply {
+                    moveTo(cx - head, h * 0.38f)
+                    lineTo(cx, h * 0.16f)
+                    lineTo(cx + head, h * 0.38f)
+                }
+                drawPath(tip, color, style = stroke)
+            }
+            TurnDirection.RIGHT, TurnDirection.LEFT -> {
+                val isRight = direction == TurnDirection.RIGHT
+                val stemX = if (isRight) w * 0.30f else w * 0.70f
+                val tipX = if (isRight) w * 0.82f else w * 0.18f
+                val turnY = h * 0.34f
+                val path = Path().apply {
+                    moveTo(stemX, h * 0.84f)
+                    lineTo(stemX, turnY)
+                    lineTo(tipX, turnY)
+                }
+                drawPath(path, color, style = stroke)
+                val dx = if (isRight) -head else head
+                val tip = Path().apply {
+                    moveTo(tipX + dx, turnY - head)
+                    lineTo(tipX, turnY)
+                    lineTo(tipX + dx, turnY + head)
+                }
+                drawPath(tip, color, style = stroke)
+            }
+            TurnDirection.SLIGHT_RIGHT, TurnDirection.SLIGHT_LEFT -> {
+                val isRight = direction == TurnDirection.SLIGHT_RIGHT
+                val startX = if (isRight) w * 0.34f else w * 0.66f
+                val tipX = if (isRight) w * 0.74f else w * 0.26f
+                val tipY = h * 0.20f
+                val path = Path().apply {
+                    moveTo(startX, h * 0.84f)
+                    lineTo(startX, h * 0.50f)
+                    lineTo(tipX, tipY)
+                }
+                drawPath(path, color, style = stroke)
+                val tip = Path().apply {
+                    moveTo(if (isRight) tipX - head * 1.05f else tipX + head * 1.05f, tipY + head * 0.25f)
+                    lineTo(tipX, tipY)
+                    lineTo(tipX + (if (isRight) -head * 0.15f else head * 0.15f), tipY + head * 1.15f)
+                }
+                drawPath(tip, color, style = stroke)
+            }
+            TurnDirection.SHARP_RIGHT, TurnDirection.SHARP_LEFT -> {
+                val isRight = direction == TurnDirection.SHARP_RIGHT
+                val stemX = if (isRight) w * 0.30f else w * 0.70f
+                val tipX = if (isRight) w * 0.76f else w * 0.24f
+                val tipY = h * 0.64f
+                val path = Path().apply {
+                    moveTo(stemX, h * 0.84f)
+                    lineTo(stemX, h * 0.24f)
+                    lineTo(tipX, tipY)
+                }
+                drawPath(path, color, style = stroke)
+                val tip = Path().apply {
+                    moveTo(if (isRight) tipX - head * 1.05f else tipX + head * 1.05f, tipY - head * 0.15f)
+                    lineTo(tipX, tipY)
+                    lineTo(tipX + (if (isRight) -head * 0.20f else head * 0.20f), tipY - head * 1.15f)
+                }
+                drawPath(tip, color, style = stroke)
+            }
+            TurnDirection.U_TURN -> {
+                val path = Path().apply {
+                    moveTo(w * 0.30f, h * 0.84f)
+                    lineTo(w * 0.30f, h * 0.34f)
+                    cubicTo(w * 0.30f, h * 0.14f, w * 0.70f, h * 0.14f, w * 0.70f, h * 0.34f)
+                    lineTo(w * 0.70f, h * 0.72f)
+                }
+                drawPath(path, color, style = stroke)
+                val tip = Path().apply {
+                    moveTo(w * 0.70f - head * 0.85f, h * 0.56f)
+                    lineTo(w * 0.70f, h * 0.74f)
+                    lineTo(w * 0.70f + head * 0.85f, h * 0.56f)
+                }
+                drawPath(tip, color, style = stroke)
+            }
+            TurnDirection.ROUNDABOUT -> {
+                drawCircle(
+                    color = color,
+                    radius = w * 0.19f,
+                    center = Offset(w * 0.50f, h * 0.48f),
+                    style = stroke
+                )
+                drawLine(color, Offset(w * 0.50f, h * 0.86f), Offset(w * 0.50f, h * 0.67f), strokeW, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.69f, h * 0.48f), Offset(w * 0.86f, h * 0.48f), strokeW, StrokeCap.Round)
+                val tip = Path().apply {
+                    moveTo(w * 0.75f, h * 0.37f)
+                    lineTo(w * 0.88f, h * 0.48f)
+                    lineTo(w * 0.75f, h * 0.59f)
+                }
+                drawPath(tip, color, style = stroke)
+            }
+            TurnDirection.ARRIVE -> {
+                drawCircle(
+                    color = color,
+                    radius = w * 0.24f,
+                    center = Offset(w * 0.50f, h * 0.44f),
+                    style = stroke
+                )
+                drawCircle(
+                    color = color,
+                    radius = w * 0.08f,
+                    center = Offset(w * 0.50f, h * 0.44f)
+                )
+                drawLine(color, Offset(w * 0.50f, h * 0.68f), Offset(w * 0.50f, h * 0.86f), strokeW, StrokeCap.Round)
+            }
+        }
     }
 }
 

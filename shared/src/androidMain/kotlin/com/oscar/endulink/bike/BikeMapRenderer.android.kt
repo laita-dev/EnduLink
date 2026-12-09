@@ -16,6 +16,7 @@ import com.oscar.endulink.platform.TftPhoneNotification
 import com.oscar.endulink.platform.getPlatformBatteryStatus
 import com.oscar.endulink.ride.RideInfoHub
 import com.oscar.endulink.ride.RouteProgressFormat
+import com.oscar.endulink.ride.TurnDirection
 import com.oscar.endulink.tiles.MapLayer
 import com.oscar.endulink.tiles.TileCoord
 import com.oscar.endulink.tiles.TileMath
@@ -41,21 +42,60 @@ import kotlin.math.sin
 @Suppress("DEPRECATION")
 actual fun getWifiSnapshot(): WifiSnapshot? {
     var currentSsid: String? = null
+    var dhcpGatewayIp: String? = null
     try {
         val ctx = com.oscar.endulink.platform.AndroidAppContext.appContext ?: AndroidBikeKeysStorage.appContext
         if (ctx != null) {
             val wifiManager = ctx.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
-            val rawSsid = wifiManager?.connectionInfo?.ssid?.trim()?.trim('"')
-            if (!rawSsid.isNullOrEmpty() && !rawSsid.equals("<unknown ssid>", ignoreCase = true)) {
-                currentSsid = rawSsid
-            }
             val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            currentSsid = resolveConnectedWifiSsid(cm, wifiManager)
+
+            val rawDhcpGw = wifiManager?.dhcpInfo?.gateway ?: 0
+            if (rawDhcpGw != 0) {
+                val gw1 = rawDhcpGw and 0xFF
+                val gw2 = (rawDhcpGw ushr 8) and 0xFF
+                val gw3 = (rawDhcpGw ushr 16) and 0xFF
+                val gw4 = (rawDhcpGw ushr 24) and 0xFF
+                val candidate = "$gw1.$gw2.$gw3.$gw4"
+                if (candidate != "0.0.0.0" && !candidate.startsWith("127.")) {
+                    dhcpGatewayIp = candidate
+                }
+            }
+
             if (cm != null) {
                 AndroidBikeWifiConnector.ensurePassiveWifiMonitor(cm)
                 val activeWifi = cm.allNetworks.firstOrNull { net ->
                     cm.getNetworkCapabilities(net)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
                 }
                 AndroidSocketBinder.wifiNetwork = activeWifi
+                if (activeWifi != null) {
+                    val lp = cm.getLinkProperties(activeWifi)
+                    if (lp != null) {
+                        AndroidSocketBinder.wifiNetworks[activeWifi] = lp
+                        val ipv4Addr = lp.linkAddresses
+                            .mapNotNull { it.address as? java.net.Inet4Address }
+                            .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                            ?.hostAddress
+                        if (!ipv4Addr.isNullOrEmpty()) {
+                            val parts = ipv4Addr.split(".")
+                            if (parts.size == 4) {
+                                val prefix = "${parts[0]}.${parts[1]}.${parts[2]}."
+                                val routeGw = lp.routes
+                                    .mapNotNull { it.gateway as? java.net.Inet4Address }
+                                    .mapNotNull { it.hostAddress }
+                                    .firstOrNull { it != "0.0.0.0" && !it.startsWith("127.") && it.startsWith(prefix) }
+                                val matchedDhcpGw = dhcpGatewayIp?.takeIf { it.startsWith(prefix) }
+                                val gateway = routeGw ?: matchedDhcpGw ?: "${prefix}1"
+                                return WifiSnapshot(
+                                    phoneIP = ipv4Addr,
+                                    gatewayCandidateIP = gateway,
+                                    ssid = currentSsid,
+                                    interfaceName = lp.interfaceName
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     } catch (_: Exception) {}
@@ -69,11 +109,12 @@ actual fun getWifiSnapshot(): WifiSnapshot? {
                 name.startsWith("swlan") || name.startsWith("mlan") || name.startsWith("p2p")
             ) {
                 for (addr in iface.inetAddresses) {
-                    if (!addr.isLoopbackAddress && addr is java.net.Inet4Address) {
+                    if (!addr.isLoopbackAddress && !addr.isLinkLocalAddress && addr is java.net.Inet4Address) {
                         val host = addr.hostAddress ?: continue
                         val parts = host.split(".")
                         if (parts.size == 4) {
-                            val gateway = "${parts[0]}.${parts[1]}.${parts[2]}.1"
+                            val prefix = "${parts[0]}.${parts[1]}.${parts[2]}."
+                            val gateway = dhcpGatewayIp?.takeIf { it.startsWith(prefix) } ?: "${prefix}1"
                             return WifiSnapshot(
                                 phoneIP = host,
                                 gatewayCandidateIP = gateway,
@@ -1337,14 +1378,22 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
             }
         }
 
-        // 9e. Advertencia configurable de salida del track GPX activo
+        // 9e. Advertencia configurable de salida del track GPX activo o tarjeta de próximo giro (franja inferior central)
         val gpxWarnThreshold = config.gpxOffTrackThresholdMeters.toDouble().coerceIn(20.0, 200.0)
-        if (config.showGpxOffTrackWarning && gpxOffTrackMeters != null && gpxOffTrackMeters >= gpxWarnThreshold) {
-            val warnLeft = speedBox.right + 10f
-            val warnRight = infoBox.left - 10f
-            if (warnRight > warnLeft + 110f) {
+        val showOffGpxBanner = config.showGpxOffTrackWarning &&
+            gpxOffTrackMeters != null &&
+            gpxOffTrackMeters >= gpxWarnThreshold
+        val activeTurnCue = if (!showOffGpxBanner && isNavigating && rideInfo.settings.showNextTurnCue) {
+            rideInfo.nextTurn
+        } else {
+            null
+        }
+        val bottomCenterLeft = speedBox.right + 10f
+        val bottomCenterRight = infoBox.left - 10f
+        if (showOffGpxBanner && gpxOffTrackMeters != null) {
+            if (bottomCenterRight > bottomCenterLeft + 110f) {
                 val warnH = 50f * boxGrowth
-                groupRect.set(warnLeft, vh - warnH - 14f, warnRight, vh - 14f)
+                groupRect.set(bottomCenterLeft, vh - warnH - 14f, bottomCenterRight, vh - 14f)
                 canvas.drawRoundRect(groupRect, 10f, 10f, gpxReturnWarnBgPaint)
                 canvas.drawRoundRect(groupRect, 10f, 10f, gpxReturnWarnStrokePaint)
 
@@ -1364,6 +1413,38 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
                 gpxReturnWarnTextPaint.textSize = 13.5f * ts.coerceAtMost(1.25f)
                 canvas.drawText("A $distLabel$dirLabel", warnCenterX, groupRect.bottom - 10f * boxGrowth, gpxReturnWarnTextPaint)
             }
+        } else if (activeTurnCue != null && bottomCenterRight > bottomCenterLeft + 135f) {
+            val turnH = 50f * boxGrowth
+            groupRect.set(bottomCenterLeft, vh - turnH - 14f, bottomCenterRight, vh - 14f)
+            canvas.drawRoundRect(groupRect, 10f, 10f, hudCardPaint)
+            canvas.drawRoundRect(groupRect, 10f, 10f, hudBorderPaint)
+
+            val accentColorInt = speedUnitPaint.color
+            drawTftTurnIcon(
+                canvas = canvas,
+                direction = activeTurnCue.direction,
+                cx = bottomCenterLeft + 22f,
+                cy = groupRect.centerY(),
+                radius = 10f * boxGrowth.coerceAtMost(1.15f),
+                color = accentColorInt,
+                strokeW = 2.4f
+            )
+
+            val turnTs = ts.coerceAtMost(1.22f)
+            val distText = activeTurnCue.formatDistanceLabel(uppercase = true)
+            val textX = bottomCenterLeft + 42f
+            val maxTextW = (bottomCenterRight - 10f - textX).coerceAtLeast(60f)
+            rideTitlePaint.textSize = 11.5f * turnTs
+            rideTitlePaint.color = accentColorInt
+            canvas.drawText(distText, textX, groupRect.top + 19f * boxGrowth, rideTitlePaint)
+
+            rideValuePaint.textSize = 11.5f * turnTs
+            rideValuePaint.color = android.graphics.Color.WHITE
+            val labelText = TftNotificationTextLayout.truncateToWidth(
+                text = compactTftTurnInstruction(activeTurnCue.instruction),
+                maxWidth = maxTextW
+            ) { rideValuePaint.measureText(it) }
+            canvas.drawText(labelText, textX, groupRect.bottom - 10f * boxGrowth, rideValuePaint)
         }
 
         canvas.restore()
@@ -1371,6 +1452,112 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
         // 10. BlackEdges (Márgenes negros de 4px arriba y abajo requeridos por el escalador Carbit EasyConn)
         canvas.drawRect(0f, 0f, w, 4f, blackEdgePaint)
         canvas.drawRect(0f, h - 4f, w, h, blackEdgePaint)
+    }
+
+    private fun compactTftTurnInstruction(raw: String): String {
+        return raw.trim()
+            .replace("Gira cerrado a la derecha", "GIRO CERRADO DER")
+            .replace("Gira cerrado a la izquierda", "GIRO CERRADO IZQ")
+            .replace("Giro cerrado derecha", "GIRO CERRADO DER")
+            .replace("Giro cerrado izquierda", "GIRO CERRADO IZQ")
+            .replace("Gira a la derecha", "GIRA DERECHA")
+            .replace("Gira a la izquierda", "GIRA IZQUIERDA")
+            .replace("Mantente a la derecha", "MANTENTE DER")
+            .replace("Mantente a la izquierda", "MANTENTE IZQ")
+            .replace("Desvío a la derecha", "DESVÍO DER")
+            .replace("Desvío a la izquierda", "DESVÍO IZQ")
+            .uppercase()
+    }
+
+    private fun drawTftTurnIcon(
+        canvas: Canvas,
+        direction: TurnDirection,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        color: Int,
+        strokeW: Float
+    ) {
+        rideBadgeStrokePaint.color = color
+        rideBadgeStrokePaint.strokeWidth = strokeW
+        rideBadgeStrokePaint.strokeCap = Paint.Cap.ROUND
+        rideBadgeStrokePaint.strokeJoin = Paint.Join.ROUND
+        rideIconPath.reset()
+        val head = radius * 0.42f
+
+        when (direction) {
+            TurnDirection.STRAIGHT -> {
+                rideIconPath.moveTo(cx, cy + radius * 0.85f)
+                rideIconPath.lineTo(cx, cy - radius * 0.80f)
+                rideIconPath.moveTo(cx - head, cy - radius * 0.35f)
+                rideIconPath.lineTo(cx, cy - radius * 0.82f)
+                rideIconPath.lineTo(cx + head, cy - radius * 0.35f)
+            }
+            TurnDirection.RIGHT, TurnDirection.LEFT -> {
+                val s = if (direction == TurnDirection.RIGHT) 1f else -1f
+                val stemX = cx - s * radius * 0.45f
+                val tipX = cx + s * radius * 0.80f
+                val turnY = cy - radius * 0.35f
+                rideIconPath.moveTo(stemX, cy + radius * 0.85f)
+                rideIconPath.lineTo(stemX, turnY)
+                rideIconPath.lineTo(tipX, turnY)
+                rideIconPath.moveTo(tipX - s * head, turnY - head)
+                rideIconPath.lineTo(tipX, turnY)
+                rideIconPath.lineTo(tipX - s * head, turnY + head)
+            }
+            TurnDirection.SLIGHT_RIGHT, TurnDirection.SLIGHT_LEFT -> {
+                val s = if (direction == TurnDirection.SLIGHT_RIGHT) 1f else -1f
+                val startX = cx - s * radius * 0.35f
+                val tipX = cx + s * radius * 0.65f
+                val tipY = cy - radius * 0.72f
+                rideIconPath.moveTo(startX, cy + radius * 0.85f)
+                rideIconPath.lineTo(startX, cy + radius * 0.05f)
+                rideIconPath.lineTo(tipX, tipY)
+                rideIconPath.moveTo(tipX - s * head * 0.95f, tipY + head * 0.25f)
+                rideIconPath.lineTo(tipX, tipY)
+                rideIconPath.lineTo(tipX - s * head * 0.15f, tipY + head * 1.05f)
+            }
+            TurnDirection.SHARP_RIGHT, TurnDirection.SHARP_LEFT -> {
+                val s = if (direction == TurnDirection.SHARP_RIGHT) 1f else -1f
+                val stemX = cx - s * radius * 0.45f
+                val tipX = cx + s * radius * 0.68f
+                val tipY = cy + radius * 0.35f
+                rideIconPath.moveTo(stemX, cy + radius * 0.85f)
+                rideIconPath.lineTo(stemX, cy - radius * 0.65f)
+                rideIconPath.lineTo(tipX, tipY)
+                rideIconPath.moveTo(tipX - s * head * 0.95f, tipY - head * 0.15f)
+                rideIconPath.lineTo(tipX, tipY)
+                rideIconPath.lineTo(tipX - s * head * 0.15f, tipY - head * 1.05f)
+            }
+            TurnDirection.U_TURN -> {
+                rideIconPath.moveTo(cx - radius * 0.45f, cy + radius * 0.85f)
+                rideIconPath.lineTo(cx - radius * 0.45f, cy - radius * 0.30f)
+                rideBarRect.set(cx - radius * 0.45f, cy - radius * 0.80f, cx + radius * 0.45f, cy + radius * 0.10f)
+                rideIconPath.arcTo(rideBarRect, 180f, 180f, false)
+                rideIconPath.lineTo(cx + radius * 0.45f, cy + radius * 0.55f)
+                rideIconPath.moveTo(cx + radius * 0.45f - head * 0.8f, cy + radius * 0.18f)
+                rideIconPath.lineTo(cx + radius * 0.45f, cy + radius * 0.58f)
+                rideIconPath.lineTo(cx + radius * 0.45f + head * 0.8f, cy + radius * 0.18f)
+            }
+            TurnDirection.ROUNDABOUT -> {
+                val rRing = radius * 0.42f
+                rideIconPath.addOval(cx - rRing, cy - rRing, cx + rRing, cy + rRing, Path.Direction.CW)
+                rideIconPath.moveTo(cx, cy + radius * 0.85f)
+                rideIconPath.lineTo(cx, cy + rRing)
+                rideIconPath.moveTo(cx + rRing, cy)
+                rideIconPath.lineTo(cx + radius * 0.88f, cy)
+                rideIconPath.moveTo(cx + radius * 0.60f, cy - head * 0.7f)
+                rideIconPath.lineTo(cx + radius * 0.90f, cy)
+                rideIconPath.lineTo(cx + radius * 0.60f, cy + head * 0.7f)
+            }
+            TurnDirection.ARRIVE -> {
+                val rTarget = radius * 0.55f
+                rideIconPath.addOval(cx - rTarget, cy - radius * 0.65f, cx + rTarget, cy + radius * 0.45f, Path.Direction.CW)
+                rideIconPath.moveTo(cx, cy + radius * 0.45f)
+                rideIconPath.lineTo(cx, cy + radius * 0.85f)
+            }
+        }
+        canvas.drawPath(rideIconPath, rideBadgeStrokePaint)
     }
 
     private fun drawPhoneNotificationBanner(

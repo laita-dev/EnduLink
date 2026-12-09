@@ -498,6 +498,17 @@ private fun RouteProgressAndSlopesSection(
     onUpdateRideSettings: ((RideSettings) -> RideSettings) -> Unit
 ) {
     SettingsSectionCard(title = "PROGRESO DE RUTA Y PENDIENTES") {
+        SettingsSwitchRow(
+            title = "Próximo giro en ruta",
+            subtitle = "Muestra dirección y distancia en móvil y TFT",
+            checked = rideSettings.showNextTurnCue,
+            onCheckedChange = { checked ->
+                onUpdateRideSettings { it.copy(showNextTurnCue = checked) }
+            }
+        )
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "Formato de progreso GPX",

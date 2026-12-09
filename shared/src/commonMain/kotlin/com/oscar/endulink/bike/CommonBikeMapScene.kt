@@ -20,6 +20,7 @@ import com.oscar.endulink.platform.getPlatformBatteryStatus
 import com.oscar.endulink.platform.withLock
 import com.oscar.endulink.ride.RideInfoHub
 import com.oscar.endulink.ride.RouteProgressFormat
+import com.oscar.endulink.ride.TurnDirection
 import com.oscar.endulink.tiles.MapLayer
 import com.oscar.endulink.tiles.TileCoord
 import com.oscar.endulink.tiles.TileMath
@@ -1438,19 +1439,27 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
             }
         }
 
-        // 9e. Advertencia configurable de salida del track GPX activo (franja inferior central libre de HUD)
+        // 9e. Advertencia configurable de salida del track GPX activo o tarjeta de próximo giro (franja inferior central)
         val gpxWarnThreshold = config.gpxOffTrackThresholdMeters.toDouble().coerceIn(20.0, 200.0)
-        if (config.showGpxOffTrackWarning && gpxOffTrackMeters != null && gpxOffTrackMeters >= gpxWarnThreshold) {
-            val warnLeft = speedRight + 10f * scale
-            val warnRight = infoLeft - 10f * scale
-            if (warnRight > warnLeft + 110f * scale) {
+        val showOffGpxBanner = config.showGpxOffTrackWarning &&
+            gpxOffTrackMeters != null &&
+            gpxOffTrackMeters >= gpxWarnThreshold
+        val activeTurnCue = if (!showOffGpxBanner && isNavigating && rideInfo.settings.showNextTurnCue) {
+            rideInfo.nextTurn
+        } else {
+            null
+        }
+        val bottomCenterLeft = speedRight + 10f * scale
+        val bottomCenterRight = infoLeft - 10f * scale
+        if (showOffGpxBanner && gpxOffTrackMeters != null) {
+            if (bottomCenterRight > bottomCenterLeft + 110f * scale) {
                 val warnH = 50f * scale * boxGrowth
                 val warnTop = h - warnH - 14f * scale
                 val warnBottom = h - 14f * scale
                 val warnR = 10f * scale
-                canvas.drawRoundRect(warnLeft, warnTop, warnRight, warnBottom, warnR, warnR, gpxReturnWarnBgPaint)
+                canvas.drawRoundRect(bottomCenterLeft, warnTop, bottomCenterRight, warnBottom, warnR, warnR, gpxReturnWarnBgPaint)
                 gpxReturnWarnStrokePaint.strokeWidth = 1.8f * scale
-                canvas.drawRoundRect(warnLeft, warnTop, warnRight, warnBottom, warnR, warnR, gpxReturnWarnStrokePaint)
+                canvas.drawRoundRect(bottomCenterLeft, warnTop, bottomCenterRight, warnBottom, warnR, warnR, gpxReturnWarnStrokePaint)
 
                 val distLabel = GroupTftLayout.formatCompactDistance(gpxOffTrackMeters)
                 val dirLabel = if (rider.coordinate != null && gpxOffTrackTarget != null) {
@@ -1467,7 +1476,7 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
                 val warnSubSize = 12f * scale * warnTs
                 val titleW = TftVectorText.measureText(titleStr, warnTitleSize)
                 val subW = TftVectorText.measureText(subStr, warnSubSize)
-                val warnCenterX = (warnLeft + warnRight) * 0.5f
+                val warnCenterX = (bottomCenterLeft + bottomCenterRight) * 0.5f
 
                 TftVectorText.drawText(
                     canvas = canvas,
@@ -1488,12 +1497,168 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
                     strokeW = 1.85f * scale
                 )
             }
+        } else if (activeTurnCue != null && bottomCenterRight > bottomCenterLeft + 135f * scale) {
+            val turnH = 50f * scale * boxGrowth
+            val turnTop = h - turnH - 14f * scale
+            val turnBottom = h - 14f * scale
+            val turnR = 10f * scale
+            canvas.drawRoundRect(bottomCenterLeft, turnTop, bottomCenterRight, turnBottom, turnR, turnR, hudCardPaint)
+            canvas.drawRoundRect(bottomCenterLeft, turnTop, bottomCenterRight, turnBottom, turnR, turnR, hudBorderPaint)
+
+            val iconCenterX = bottomCenterLeft + 22f * scale
+            val iconCenterY = (turnTop + turnBottom) * 0.5f
+            drawTftTurnIcon(
+                canvas = canvas,
+                direction = activeTurnCue.direction,
+                cx = iconCenterX,
+                cy = iconCenterY,
+                radius = 10f * scale * boxGrowth.coerceAtMost(1.15f),
+                color = accentColor,
+                strokeW = 2.4f * scale
+            )
+
+            val turnTs = ts.coerceAtMost(1.22f)
+            val distText = activeTurnCue.formatDistanceLabel(uppercase = true)
+            val textX = bottomCenterLeft + 42f * scale
+            val maxTextW = (bottomCenterRight - 10f * scale - textX).coerceAtLeast(60f * scale)
+            val distSize = 11.5f * scale * turnTs
+            val labelSize = 11f * scale * turnTs
+            val labelText = TftNotificationTextLayout.truncateToWidth(
+                text = compactTftTurnInstruction(activeTurnCue.instruction),
+                maxWidth = maxTextW
+            ) { TftVectorText.measureText(it, labelSize) }
+
+            TftVectorText.drawText(
+                canvas = canvas,
+                text = distText,
+                x = textX,
+                y = turnTop + 19f * scale * boxGrowth,
+                size = distSize,
+                color = accentColor,
+                strokeW = 1.75f * scale * turnTs
+            )
+            TftVectorText.drawText(
+                canvas = canvas,
+                text = labelText,
+                x = textX,
+                y = turnBottom - 10f * scale * boxGrowth,
+                size = labelSize,
+                color = Color.White,
+                strokeW = 1.75f * scale * turnTs
+            )
         }
 
         // 10. BlackEdges (4px arriba y abajo requeridos por Carbit EasyConn)
         val edgePx = (4f * scale).coerceAtLeast(2f)
         canvas.drawRect(0f, 0f, w, edgePx, blackEdgePaint)
         canvas.drawRect(0f, h - edgePx, w, h, blackEdgePaint)
+    }
+
+    private fun compactTftTurnInstruction(raw: String): String {
+        return raw.trim()
+            .replace("Gira cerrado a la derecha", "GIRO CERRADO DER")
+            .replace("Gira cerrado a la izquierda", "GIRO CERRADO IZQ")
+            .replace("Giro cerrado derecha", "GIRO CERRADO DER")
+            .replace("Giro cerrado izquierda", "GIRO CERRADO IZQ")
+            .replace("Gira a la derecha", "GIRA DERECHA")
+            .replace("Gira a la izquierda", "GIRA IZQUIERDA")
+            .replace("Mantente a la derecha", "MANTENTE DER")
+            .replace("Mantente a la izquierda", "MANTENTE IZQ")
+            .replace("Desvío a la derecha", "DESVIO DER")
+            .replace("Desvío a la izquierda", "DESVIO IZQ")
+            .uppercase()
+    }
+
+    private fun drawTftTurnIcon(
+        canvas: Canvas,
+        direction: TurnDirection,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        color: Color,
+        strokeW: Float
+    ) {
+        rideBadgeStrokePaint.color = color
+        rideBadgeStrokePaint.strokeWidth = strokeW
+        rideIconPath.reset()
+        val head = radius * 0.42f
+
+        when (direction) {
+            TurnDirection.STRAIGHT -> {
+                rideIconPath.moveTo(cx, cy + radius * 0.85f)
+                rideIconPath.lineTo(cx, cy - radius * 0.80f)
+                rideIconPath.moveTo(cx - head, cy - radius * 0.35f)
+                rideIconPath.lineTo(cx, cy - radius * 0.82f)
+                rideIconPath.lineTo(cx + head, cy - radius * 0.35f)
+            }
+            TurnDirection.RIGHT, TurnDirection.LEFT -> {
+                val s = if (direction == TurnDirection.RIGHT) 1f else -1f
+                val stemX = cx - s * radius * 0.45f
+                val tipX = cx + s * radius * 0.80f
+                val turnY = cy - radius * 0.35f
+                rideIconPath.moveTo(stemX, cy + radius * 0.85f)
+                rideIconPath.lineTo(stemX, turnY)
+                rideIconPath.lineTo(tipX, turnY)
+                rideIconPath.moveTo(tipX - s * head, turnY - head)
+                rideIconPath.lineTo(tipX, turnY)
+                rideIconPath.lineTo(tipX - s * head, turnY + head)
+            }
+            TurnDirection.SLIGHT_RIGHT, TurnDirection.SLIGHT_LEFT -> {
+                val s = if (direction == TurnDirection.SLIGHT_RIGHT) 1f else -1f
+                val startX = cx - s * radius * 0.35f
+                val tipX = cx + s * radius * 0.65f
+                val tipY = cy - radius * 0.72f
+                rideIconPath.moveTo(startX, cy + radius * 0.85f)
+                rideIconPath.lineTo(startX, cy + radius * 0.05f)
+                rideIconPath.lineTo(tipX, tipY)
+                rideIconPath.moveTo(tipX - s * head * 0.95f, tipY + head * 0.25f)
+                rideIconPath.lineTo(tipX, tipY)
+                rideIconPath.lineTo(tipX - s * head * 0.15f, tipY + head * 1.05f)
+            }
+            TurnDirection.SHARP_RIGHT, TurnDirection.SHARP_LEFT -> {
+                val s = if (direction == TurnDirection.SHARP_RIGHT) 1f else -1f
+                val stemX = cx - s * radius * 0.45f
+                val tipX = cx + s * radius * 0.68f
+                val tipY = cy + radius * 0.35f
+                rideIconPath.moveTo(stemX, cy + radius * 0.85f)
+                rideIconPath.lineTo(stemX, cy - radius * 0.65f)
+                rideIconPath.lineTo(tipX, tipY)
+                rideIconPath.moveTo(tipX - s * head * 0.95f, tipY - head * 0.15f)
+                rideIconPath.lineTo(tipX, tipY)
+                rideIconPath.lineTo(tipX - s * head * 0.15f, tipY - head * 1.05f)
+            }
+            TurnDirection.U_TURN -> {
+                rideIconPath.moveTo(cx - radius * 0.45f, cy + radius * 0.85f)
+                rideIconPath.lineTo(cx - radius * 0.45f, cy - radius * 0.30f)
+                rideIconPath.cubicTo(
+                    cx - radius * 0.45f, cy - radius * 0.85f,
+                    cx + radius * 0.45f, cy - radius * 0.85f,
+                    cx + radius * 0.45f, cy - radius * 0.30f
+                )
+                rideIconPath.lineTo(cx + radius * 0.45f, cy + radius * 0.55f)
+                rideIconPath.moveTo(cx + radius * 0.45f - head * 0.8f, cy + radius * 0.18f)
+                rideIconPath.lineTo(cx + radius * 0.45f, cy + radius * 0.58f)
+                rideIconPath.lineTo(cx + radius * 0.45f + head * 0.8f, cy + radius * 0.18f)
+            }
+            TurnDirection.ROUNDABOUT -> {
+                val rRing = radius * 0.42f
+                rideIconPath.addOval(Rect(cx - rRing, cy - rRing, cx + rRing, cy + rRing))
+                rideIconPath.moveTo(cx, cy + radius * 0.85f)
+                rideIconPath.lineTo(cx, cy + rRing)
+                rideIconPath.moveTo(cx + rRing, cy)
+                rideIconPath.lineTo(cx + radius * 0.88f, cy)
+                rideIconPath.moveTo(cx + radius * 0.60f, cy - head * 0.7f)
+                rideIconPath.lineTo(cx + radius * 0.90f, cy)
+                rideIconPath.lineTo(cx + radius * 0.60f, cy + head * 0.7f)
+            }
+            TurnDirection.ARRIVE -> {
+                val rTarget = radius * 0.55f
+                rideIconPath.addOval(Rect(cx - rTarget, cy - radius * 0.65f, cx + rTarget, cy + radius * 0.45f))
+                rideIconPath.moveTo(cx, cy + radius * 0.45f)
+                rideIconPath.lineTo(cx, cy + radius * 0.85f)
+            }
+        }
+        canvas.drawPath(rideIconPath, rideBadgeStrokePaint)
     }
 
     private fun drawPhoneNotificationBanner(

@@ -1,6 +1,8 @@
 package com.oscar.endulink.trail
 
 import com.oscar.endulink.group.createInternetHttpClient
+import com.oscar.endulink.ride.NextTurnCue
+import com.oscar.endulink.ride.TurnDirection
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -128,7 +130,8 @@ enum class LoopDirection(
 data class RoadStep(
     val coordinate: GeoCoord,
     val instruction: String,
-    val distanceMeters: Double = 0.0
+    val distanceMeters: Double = 0.0,
+    val direction: TurnDirection? = null
 )
 
 /**
@@ -211,23 +214,16 @@ data class CalculatedRoadRoute(
         }
     }
 
-    /**
-     * Devuelve la instrucción de giro activa o más próxima por delante del piloto,
-     * actualizándose en tiempo real a lo largo de todos los tramos y paradas sin retroceder a giros ya pasados.
-     */
-    fun currentInstruction(riderCoord: GeoCoord?): String? {
-        if (steps.isEmpty()) return firstInstruction
-        if (riderCoord == null) return firstInstruction ?: steps.firstOrNull()?.instruction
-
+    private fun resolveActiveStep(riderCoord: GeoCoord): RoadStep? {
+        if (steps.isEmpty()) return null
         val riderProgress = projectProgress(riderCoord)
         val positions = stepProgressPositions
-
-        val targetStep = if (isOfflineFallback) {
+        return if (isOfflineFallback) {
             var legIdx = 0
             for (k in positions.indices) {
                 if (positions[k] <= riderProgress + 1e-4) legIdx = k else break
             }
-            return steps[legIdx].instruction
+            steps[legIdx]
         } else {
             var chosen = steps.lastIndex
             for (k in steps.indices) {
@@ -238,6 +234,18 @@ data class CalculatedRoadRoute(
             }
             steps[chosen]
         }
+    }
+
+    /**
+     * Devuelve la instrucción de giro activa o más próxima por delante del piloto,
+     * actualizándose en tiempo real a lo largo de todos los tramos y paradas sin retroceder a giros ya pasados.
+     */
+    fun currentInstruction(riderCoord: GeoCoord?): String? {
+        if (steps.isEmpty()) return firstInstruction
+        if (riderCoord == null) return firstInstruction ?: steps.firstOrNull()?.instruction
+
+        val targetStep = resolveActiveStep(riderCoord) ?: return firstInstruction
+        if (isOfflineFallback) return targetStep.instruction
 
         val distToTurn = riderCoord.distanceTo(targetStep.coordinate)
         val distPrefix = when {
@@ -246,6 +254,38 @@ data class CalculatedRoadRoute(
             else -> "A ${(distToTurn / 100.0).roundToInt() / 10.0} km · "
         }
         return "$distPrefix${targetStep.instruction}"
+    }
+
+    /**
+     * Devuelve el próximo giro estructurado (dirección, texto y distancia) para HUD móvil y TFT.
+     */
+    fun currentTurnCue(riderCoord: GeoCoord?): NextTurnCue? {
+        val targetStep = if (riderCoord == null) {
+            steps.firstOrNull()
+        } else {
+            resolveActiveStep(riderCoord)
+        }
+        if (targetStep == null) {
+            val fallbackText = firstInstruction?.takeIf { it.isNotBlank() } ?: return null
+            return NextTurnCue(
+                direction = RoadRouter.inferTurnDirection(fallbackText),
+                instruction = fallbackText,
+                distanceMeters = 0,
+                targetCoordinate = destinationCoordinate
+            )
+        }
+        val distMeters = if (riderCoord == null) {
+            targetStep.distanceMeters.roundToInt().coerceAtLeast(0)
+        } else {
+            val rawDist = riderCoord.distanceTo(targetStep.coordinate)
+            if (rawDist < 35.0) 0 else ((rawDist / 10.0).roundToInt() * 10).coerceAtLeast(10)
+        }
+        return NextTurnCue(
+            direction = targetStep.direction ?: RoadRouter.inferTurnDirection(targetStep.instruction),
+            instruction = targetStep.instruction,
+            distanceMeters = distMeters,
+            targetCoordinate = targetStep.coordinate
+        )
     }
 }
 
@@ -720,13 +760,31 @@ object RoadRouter {
             val delta = ((nextBearing - prevBearing + 540.0) % 360.0) - 180.0
             val absDelta = abs(delta)
             if (absDelta >= 38.0) {
-                val cue = when {
-                    absDelta >= 125.0 -> if (delta > 0) "Gira cerrado a la derecha" else "Gira cerrado a la izquierda"
-                    absDelta >= 55.0 -> if (delta > 0) "Gira a la derecha" else "Gira a la izquierda"
-                    else -> if (delta > 0) "Mantente a la derecha" else "Mantente a la izquierda"
+                val (cue, turnDir) = when {
+                    absDelta >= 125.0 -> if (delta > 0) {
+                        "Gira cerrado a la derecha" to TurnDirection.SHARP_RIGHT
+                    } else {
+                        "Gira cerrado a la izquierda" to TurnDirection.SHARP_LEFT
+                    }
+                    absDelta >= 55.0 -> if (delta > 0) {
+                        "Gira a la derecha" to TurnDirection.RIGHT
+                    } else {
+                        "Gira a la izquierda" to TurnDirection.LEFT
+                    }
+                    else -> if (delta > 0) {
+                        "Mantente a la derecha" to TurnDirection.SLIGHT_RIGHT
+                    } else {
+                        "Mantente a la izquierda" to TurnDirection.SLIGHT_LEFT
+                    }
                 }
                 val terrainHint = if (profile.isOffRoad) "por pista" else "por carretera"
-                steps.add(RoadStep(coordinate = coords[i], instruction = "$cue $terrainHint"))
+                steps.add(
+                    RoadStep(
+                        coordinate = coords[i],
+                        instruction = "$cue $terrainHint",
+                        direction = turnDir
+                    )
+                )
                 lastStepKm = cumKm
             }
             prevBearing = nextBearing
@@ -736,7 +794,8 @@ object RoadRouter {
             steps.add(
                 RoadStep(
                     coordinate = coords.first(),
-                    instruction = "Continúa rumbo ${cardinalLabel(brg)} (${profile.shortLabel})"
+                    instruction = "Continúa rumbo ${cardinalLabel(brg)} (${profile.shortLabel})",
+                    direction = TurnDirection.STRAIGHT
                 )
             )
         }
@@ -930,7 +989,14 @@ object RoadRouter {
             } else {
                 "Rumbo $cardinal (${bearing}°) a parada ${legIdx + 1} ($legLabel · Offline)"
             }
-            steps.add(RoadStep(coordinate = a, instruction = inst, distanceMeters = legDist))
+            steps.add(
+                RoadStep(
+                    coordinate = a,
+                    instruction = inst,
+                    distanceMeters = legDist,
+                    direction = TurnDirection.STRAIGHT
+                )
+            )
 
             val chunks = max(1, (legDist / 45.0).toInt().coerceAtMost(400))
             if (legIdx == 0) {
@@ -986,6 +1052,24 @@ object RoadRouter {
         return dirs[idx]
     }
 
+    internal fun inferTurnDirection(text: String): TurnDirection {
+        val t = text.lowercase()
+        return when {
+            "rotonda" in t -> TurnDirection.ROUNDABOUT
+            "cambio de sentido" in t || "cambia de sentido" in t -> TurnDirection.U_TURN
+            "cerrado" in t && "derecha" in t -> TurnDirection.SHARP_RIGHT
+            "cerrado" in t && "izquierda" in t -> TurnDirection.SHARP_LEFT
+            "mantente" in t && "derecha" in t -> TurnDirection.SLIGHT_RIGHT
+            "desvío" in t && "derecha" in t -> TurnDirection.SLIGHT_RIGHT
+            "mantente" in t && "izquierda" in t -> TurnDirection.SLIGHT_LEFT
+            "desvío" in t && "izquierda" in t -> TurnDirection.SLIGHT_LEFT
+            "derecha" in t -> TurnDirection.RIGHT
+            "izquierda" in t -> TurnDirection.LEFT
+            "destino" in t || "fin del track" in t -> TurnDirection.ARRIVE
+            else -> TurnDirection.STRAIGHT
+        }
+    }
+
     /** Extrae todas las maniobras relevantes en castellano a lo largo de todos los tramos de la ruta. */
     private fun parseRoadSteps(steps: List<JsonElement>): List<RoadStep> {
         val list = mutableListOf<RoadStep>()
@@ -1006,29 +1090,36 @@ object RoadRouter {
             val ref = step["ref"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
             val road = if (name != null && ref != null && name != ref) "$name ($ref)" else (name ?: ref)
 
-            val dir = when (modifier) {
-                "left" -> "Gira a la izquierda"
-                "right" -> "Gira a la derecha"
-                "slight left" -> "Mantente a la izquierda"
-                "slight right" -> "Mantente a la derecha"
-                "sharp left" -> "Gira cerrado a la izquierda"
-                "sharp right" -> "Gira cerrado a la derecha"
-                "uturn" -> "Cambia de sentido"
-                else -> "Continúa"
+            val (dir, stepDirection) = when (modifier) {
+                "left" -> "Gira a la izquierda" to TurnDirection.LEFT
+                "right" -> "Gira a la derecha" to TurnDirection.RIGHT
+                "slight left" -> "Mantente a la izquierda" to TurnDirection.SLIGHT_LEFT
+                "slight right" -> "Mantente a la derecha" to TurnDirection.SLIGHT_RIGHT
+                "sharp left" -> "Gira cerrado a la izquierda" to TurnDirection.SHARP_LEFT
+                "sharp right" -> "Gira cerrado a la derecha" to TurnDirection.SHARP_RIGHT
+                "uturn" -> "Cambia de sentido" to TurnDirection.U_TURN
+                else -> "Continúa" to TurnDirection.STRAIGHT
             }
-            val verb = when (type) {
+            val (verb, finalDirection) = when (type) {
                 "roundabout", "rotary" -> {
-                    if (exitNum != null) "En la rotonda, toma la ${exitNum}ª salida"
-                    else "En la rotonda, toma la salida"
+                    val txt = if (exitNum != null) "En la rotonda, toma la ${exitNum}ª salida" else "En la rotonda, toma la salida"
+                    txt to TurnDirection.ROUNDABOUT
                 }
-                "merge" -> "Incorpórate"
-                "on ramp" -> "Toma la entrada"
-                "off ramp" -> "Toma la salida"
-                "fork" -> dir
-                else -> dir
+                "merge" -> "Incorpórate" to stepDirection
+                "on ramp" -> "Toma la entrada" to stepDirection
+                "off ramp" -> "Toma la salida" to stepDirection
+                "fork" -> dir to stepDirection
+                else -> dir to stepDirection
             }
             val text = if (road != null) "$verb por $road" else verb
-            list.add(RoadStep(coordinate = GeoCoord(lat, lon), instruction = text, distanceMeters = stepDist))
+            list.add(
+                RoadStep(
+                    coordinate = GeoCoord(lat, lon),
+                    instruction = text,
+                    distanceMeters = stepDist,
+                    direction = finalDirection
+                )
+            )
         }
         return list
     }

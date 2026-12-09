@@ -550,18 +550,50 @@ private fun HudTopSection(
                         }
                     }
 
-                    if (isNavigating) {
-                        val step = activeRoad?.currentInstruction(rider.coordinate)
-                        if (!step.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "↳ $step",
-                                color = EnduPalette.Accent,
-                                fontSize = (11f * bannerFontScale).sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    if (isNavigating && rideInfo.settings.showNextTurnCue) {
+                        val turnCue = rideInfo.nextTurn
+                        if (turnCue != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                TurnDirectionIcon(
+                                    direction = turnCue.direction,
+                                    color = EnduPalette.Accent,
+                                    size = (16f * bannerFontScale.coerceAtMost(1.3f)).dp
+                                )
+                                Text(
+                                    text = turnCue.formatDistanceLabel(),
+                                    color = EnduPalette.Accent,
+                                    fontSize = (11.5f * bannerFontScale).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = turnCue.instruction,
+                                    color = EnduPalette.TextPrimary,
+                                    fontSize = (11.5f * bannerFontScale).sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        } else {
+                            val step = activeRoad?.currentInstruction(rider.coordinate)
+                            if (!step.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = step,
+                                    color = EnduPalette.Accent,
+                                    fontSize = (11f * bannerFontScale).sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
