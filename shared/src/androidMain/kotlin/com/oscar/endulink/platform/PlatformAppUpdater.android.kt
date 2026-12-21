@@ -137,7 +137,7 @@ actual object PlatformAppUpdater {
 
     actual fun openStoreListing(storeUrl: String?) {
         val ctx = AndroidAppContext.appContext ?: return
-        val packageId = getAppPackageId()
+        val packageId = getAppPackageId().removeSuffix(".test")
         if (!storeUrl.isNullOrBlank() && !storeUrl.contains("play.google.com/store/apps/details")) {
             openExternalUrl(storeUrl)
             return

@@ -32,6 +32,7 @@ import com.oscar.endulink.trail.HudButtonSlot
 import com.oscar.endulink.trail.HudButtonsLayout
 import com.oscar.endulink.trail.HudLayoutPreset
 import com.oscar.endulink.trail.KeepScreenOnMode
+import com.oscar.endulink.trail.RiderMarkerIcon
 import com.oscar.endulink.trail.argbToHsv
 import com.oscar.endulink.trail.formatHexRgb
 import com.oscar.endulink.trail.hsvToOpaqueArgb
@@ -213,6 +214,17 @@ fun AppSettingsScreen(
                                 }
                             )
 
+                            RiderMarkerSettingsCard(
+                                selectedIcon = settings.riderMarkerIcon,
+                                selectedColorArgb = settings.riderMarkerColorArgb,
+                                onSelectIcon = { newIcon ->
+                                    onUpdateSettings { it.copy(riderMarkerIcon = newIcon) }
+                                },
+                                onSelectColorArgb = { newArgb ->
+                                    onUpdateSettings { it.copy(riderMarkerColorArgb = newArgb) }
+                                }
+                            )
+
                             DisplayAndLegibilitySection(
                                 settings = settings,
                                 onUpdateSettings = onUpdateSettings
@@ -293,6 +305,7 @@ fun AppSettingsScreen(
                             }
 
                             SupportBugReportSectionCard(
+                                isAndroid = isAndroid,
                                 pendingReportsCount = pendingBugReportsCount,
                                 hasPendingCrashLog = hasPendingCrashLog,
                                 onOpenBugReport = onOpenBugReport
@@ -1612,6 +1625,7 @@ private fun HudSlotConfigRow(
 
 @Composable
 private fun SupportBugReportSectionCard(
+    isAndroid: Boolean,
     pendingReportsCount: Int,
     hasPendingCrashLog: Boolean,
     onOpenBugReport: () -> Unit
@@ -1672,6 +1686,46 @@ private fun SupportBugReportSectionCard(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(EnduPalette.SurfaceHigh)
+                .clickable { PlatformAppUpdater.openStoreListing(null) }
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                StarRatingIcon(color = EnduPalette.Warning, size = 18.dp)
+                Column {
+                    Text(
+                        text = if (isAndroid) "Valorar EnduLink en Google Play" else "Valorar EnduLink en App Store",
+                        color = EnduPalette.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Tu valoración ayuda a otros pilotos a encontrar la app",
+                        color = EnduPalette.TextMuted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            Text(
+                text = "Valorar ↗",
+                color = EnduPalette.Accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(EnduPalette.SurfaceHigh)
                 .clickable { PlatformAppUpdater.openExternalUrl(ENDULINK_PRIVACY_POLICY_URL) }
                 .padding(12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1704,5 +1758,36 @@ private fun SupportBugReportSectionCard(
                 fontWeight = FontWeight.Bold
             )
         }
+    }
+}
+
+@Composable
+private fun RiderMarkerSettingsCard(
+    selectedIcon: RiderMarkerIcon,
+    selectedColorArgb: Long,
+    onSelectIcon: (RiderMarkerIcon) -> Unit,
+    onSelectColorArgb: (Long) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(EnduPalette.Surface)
+            .border(1.dp, EnduPalette.Outline.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Marcador de ubicación",
+            color = EnduPalette.TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        RiderMarkerStyleControls(
+            selectedIcon = selectedIcon,
+            selectedColorArgb = selectedColorArgb,
+            onSelectIcon = onSelectIcon,
+            onSelectColorArgb = onSelectColorArgb
+        )
     }
 }

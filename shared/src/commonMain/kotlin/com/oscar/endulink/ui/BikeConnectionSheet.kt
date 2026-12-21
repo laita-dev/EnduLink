@@ -62,6 +62,8 @@ fun BikeConnectionSheet(
     onSetZoom: (Int) -> Unit,
     onSetOrientation: (String) -> Unit,
     onSetTileMagnification: (Double) -> Unit,
+    onSetTftHudFontScale: (Float) -> Unit = {},
+    riderSpeedKmh: Double = 0.0,
     onSetAutoZoomBySpeed: (Boolean) -> Unit,
     onSetAutoZoomConfig: (lowSpeedKmh: Int, midSpeedKmh: Int, lowZoom: Int, midZoom: Int, highZoom: Int) -> Unit,
     onSetBitrate: (Int) -> Unit,
@@ -485,20 +487,21 @@ fun BikeConnectionSheet(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 // Zoom en moto
+                                val effectiveZoom = config.resolveEffectiveZoom(riderSpeedKmh)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Zoom base",
+                                        text = "Zoom del mapa",
                                         color = EnduPalette.TextMuted,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1
                                     )
                                     Text(
-                                        text = if (config.autoZoomBySpeed) "Z${config.zoom} · Auto" else "Z${config.zoom}",
+                                        text = if (config.autoZoomBySpeed) "Auto · Z$effectiveZoom" else "Z${config.zoom}",
                                         color = EnduPalette.Accent,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
@@ -517,7 +520,7 @@ fun BikeConnectionSheet(
                                             .height(32.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(EnduPalette.SurfaceHigh)
-                                            .clickable { onSetZoom(max(8, config.zoom - 1)) }
+                                            .clickable { onSetZoom(max(8, effectiveZoom - 1)) }
                                     ) {
                                         Text("−", color = EnduPalette.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                     }
@@ -528,7 +531,7 @@ fun BikeConnectionSheet(
                                             .height(32.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(EnduPalette.SurfaceHigh)
-                                            .clickable { onSetZoom(min(18, config.zoom + 1)) }
+                                            .clickable { onSetZoom(min(18, effectiveZoom + 1)) }
                                     ) {
                                         Text("+", color = EnduPalette.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                     }
@@ -587,9 +590,9 @@ fun BikeConnectionSheet(
                                     }
                                 }
 
-                                // Tamaño texto/mapa
+                                // Tamaño de texto del HUD en moto
                                 Text(
-                                    text = "Tamaño texto/mapa",
+                                    text = "Texto del HUD",
                                     color = EnduPalette.TextMuted,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -601,13 +604,13 @@ fun BikeConnectionSheet(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    val options = listOf(
-                                        Triple("Peq", 1.10, abs(config.tileMagnification - 1.10) < 0.12),
-                                        Triple("Med", 1.45, abs(config.tileMagnification - 1.45) < 0.12),
-                                        Triple("Grd", 1.80, abs(config.tileMagnification - 1.80) < 0.12)
+                                    val hudOptions = listOf(
+                                        Triple("Peq", 1.0f, config.tftHudFontScale < 1.1f),
+                                        Triple("Med", 1.2f, config.tftHudFontScale in 1.1f..1.3f),
+                                        Triple("Grd", 1.4f, config.tftHudFontScale > 1.3f)
                                     )
 
-                                    options.forEach { (label, value, isSelected) ->
+                                    hudOptions.forEach { (label, value, isSelected) ->
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
@@ -615,7 +618,7 @@ fun BikeConnectionSheet(
                                                 .height(30.dp)
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .background(if (isSelected) EnduPalette.Accent else EnduPalette.SurfaceHigh)
-                                                .clickable { onSetTileMagnification(value) }
+                                                .clickable { onSetTftHudFontScale(value) }
                                         ) {
                                             Text(
                                                 text = label,
@@ -625,6 +628,52 @@ fun BikeConnectionSheet(
                                                 maxLines = 1
                                             )
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.4f))
+
+                        // Escala de teselas del mapa (amplía las etiquetas impresas en la cartografía)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Escala de teselas",
+                                color = EnduPalette.TextPrimary,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val magOptions = listOf(
+                                    Triple("1.1x", 1.10, abs(config.tileMagnification - 1.10) < 0.12),
+                                    Triple("1.45x", 1.45, abs(config.tileMagnification - 1.45) < 0.12),
+                                    Triple("1.8x", 1.80, abs(config.tileMagnification - 1.80) < 0.12)
+                                )
+                                magOptions.forEach { (label, value, isSelected) ->
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .height(28.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (isSelected) EnduPalette.Accent else EnduPalette.SurfaceHigh)
+                                            .clickable { onSetTileMagnification(value) }
+                                            .padding(horizontal = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (isSelected) EnduPalette.OnAccent else EnduPalette.TextPrimary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
                                     }
                                 }
                             }

@@ -236,12 +236,12 @@ object AppUpdateManager {
     }
 
     /**
-     * En Android Play Console, a partir de v0.5.3 (versionCode 505) se aplica un offset +2
-     * para alinear con el código anterior en Play Console. Esta función reconstruye el SemVer real.
+     * En Android Play Console, las versiones 0.5.3..0.5.x usaron un offset +2 (505, 506...)
+     * para alinear con el código anterior en Play Console. Desde 0.6.0 (600) vuelve a ser directo.
      */
     internal fun formatPlayStoreVersionCode(versionCode: Int): String? {
         if (versionCode <= 0) return null
-        val normalized = if (versionCode >= 505) versionCode - 2 else versionCode
+        val normalized = if (versionCode in 505..599) versionCode - 2 else versionCode
         return formatVersionCode(normalized)
     }
 

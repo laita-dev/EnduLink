@@ -102,6 +102,38 @@ data class HudButtonsLayout(
 }
 
 const val DEFAULT_APP_ACCENT_ARGB: Long = 0xFF0A84FFL
+const val DEFAULT_RIDER_MARKER_ARGB: Long = 0xFFFFD700L
+
+@Serializable
+enum class RiderMarkerIcon(val label: String) {
+    ARROW("Flecha"),
+    CHEVRON("Punta"),
+    MOTO("Moto"),
+    DOT("Punto"),
+    CROSSHAIR("Mira")
+}
+
+data class RiderMarkerColorPreset(
+    val id: String,
+    val label: String,
+    val argb: Long
+)
+
+val RIDER_MARKER_COLOR_PRESETS: List<RiderMarkerColorPreset> = listOf(
+    RiderMarkerColorPreset("yellow", "Amarillo", 0xFFFFD700L),
+    RiderMarkerColorPreset("blue", "Azul", 0xFF0A84FFL),
+    RiderMarkerColorPreset("cyan", "Cian", 0xFF00C2FFL),
+    RiderMarkerColorPreset("orange", "Naranja", 0xFFFF6B00L),
+    RiderMarkerColorPreset("green", "Verde", 0xFF00E676L),
+    RiderMarkerColorPreset("red", "Rojo", 0xFFFF3B30L),
+    RiderMarkerColorPreset("white", "Blanco", 0xFFFFFFFFL),
+    RiderMarkerColorPreset("purple", "Morado", 0xFFA855F7L)
+)
+
+fun normalizeRiderMarkerArgb(argb: Long): Long {
+    if (argb == 0L) return DEFAULT_RIDER_MARKER_ARGB
+    return (argb and 0x00FFFFFFL) or 0xFF000000L
+}
 
 data class AppAccentPreset(
     val id: String,
@@ -202,7 +234,9 @@ data class AppDisplaySettings(
     val keepScreenOnMode: KeepScreenOnMode = KeepScreenOnMode.OFF,
     val hudLayout: HudButtonsLayout = HudButtonsLayout(),
     val bugRelayWebhookUrl: String = "",
-    val accentColorArgb: Long = DEFAULT_APP_ACCENT_ARGB
+    val accentColorArgb: Long = DEFAULT_APP_ACCENT_ARGB,
+    val riderMarkerIcon: RiderMarkerIcon = RiderMarkerIcon.ARROW,
+    val riderMarkerColorArgb: Long = DEFAULT_RIDER_MARKER_ARGB
 ) {
     fun normalized(): AppDisplaySettings = copy(
         hudFontScale = hudFontScale.coerceIn(0.9f, 1.8f),
@@ -210,7 +244,8 @@ data class AppDisplaySettings(
         trackStrokeScale = trackStrokeScale.coerceIn(0.75f, 1.5f),
         gpxOffTrackThresholdMeters = gpxOffTrackThresholdMeters.coerceIn(20, 200),
         hudLayout = hudLayout.normalized(),
-        accentColorArgb = normalizeAccentArgb(accentColorArgb)
+        accentColorArgb = normalizeAccentArgb(accentColorArgb),
+        riderMarkerColorArgb = normalizeRiderMarkerArgb(riderMarkerColorArgb)
     )
 }
 
@@ -224,7 +259,8 @@ data class PersistedSettings(
     val groupConfig: GroupConfig = GroupConfig(),
     val appDisplaySettings: AppDisplaySettings = AppDisplaySettings(),
     val rideSettings: RideSettings = RideSettings(),
-    val lastKnownCoordinate: GeoCoord? = null
+    val lastKnownCoordinate: GeoCoord? = null,
+    val lastSeenWhatsNewVersion: String = ""
 )
 
 object SettingsStore {
@@ -271,7 +307,8 @@ object SettingsStore {
         groupConfig: GroupConfig = GroupConfig(),
         appDisplaySettings: AppDisplaySettings = AppDisplaySettings(),
         rideSettings: RideSettings = RideSettings(),
-        lastKnownCoordinate: GeoCoord? = null
+        lastKnownCoordinate: GeoCoord? = null,
+        lastSeenWhatsNewVersion: String = ""
     ) {
         try {
             val payload = PersistedSettings(
@@ -283,7 +320,8 @@ object SettingsStore {
                 groupConfig = groupConfig,
                 appDisplaySettings = appDisplaySettings.normalized(),
                 rideSettings = rideSettings.normalized(),
-                lastKnownCoordinate = lastKnownCoordinate
+                lastKnownCoordinate = lastKnownCoordinate,
+                lastSeenWhatsNewVersion = lastSeenWhatsNewVersion
             )
             TileDiskStorage.writeBytes(getFilePath(), json.encodeToString(payload).encodeToByteArray())
         } catch (_: Exception) {}

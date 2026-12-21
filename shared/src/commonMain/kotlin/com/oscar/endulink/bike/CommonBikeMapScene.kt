@@ -131,6 +131,13 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         style = PaintingStyle.Fill
         isAntiAlias = true
     }
+    private val riderArrowStrokePaint = Paint().apply {
+        color = Color(0xFF0E1117)
+        style = PaintingStyle.Stroke
+        strokeCap = StrokeCap.Round
+        strokeJoin = StrokeJoin.Round
+        isAntiAlias = true
+    }
     private val batteryOutlinePaint = Paint().apply {
         color = Color(160, 175, 195)
         style = PaintingStyle.Stroke
@@ -803,29 +810,25 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
             }
         }
 
-        // 5. Flecha del piloto en (anchorX, anchorY)
+        // 5. Marcador del piloto en (anchorX, anchorY)
+        val displaySettings = com.oscar.endulink.ui.EnduController.shared.appDisplaySettings.value
         canvas.save()
         canvas.translate(anchorX, anchorY)
         if (config.orientation == "north") {
             val riderHead = if (rider.hasValidHeading) rider.headingDegrees else 0.0
             canvas.rotate(riderHead.toFloat())
         }
-
-        arrowPath.reset()
-        arrowPath.moveTo(0f, -18f * scale)
-        arrowPath.lineTo(13f * scale, 14f * scale)
-        arrowPath.lineTo(0f, 9f * scale)
-        arrowPath.lineTo(-13f * scale, 14f * scale)
-        arrowPath.close()
-        canvas.drawPath(arrowPath, riderArrowPaint)
-
-        corePath.reset()
-        corePath.moveTo(0f, -10f * scale)
-        corePath.lineTo(6f * scale, 9f * scale)
-        corePath.lineTo(0f, 6f * scale)
-        corePath.lineTo(-6f * scale, 9f * scale)
-        corePath.close()
-        canvas.drawPath(corePath, riderArrowCorePaint)
+        com.oscar.endulink.ui.drawRiderMarkerOnTftCanvas(
+            canvas = canvas,
+            icon = displaySettings.riderMarkerIcon,
+            fillColor = Color(displaySettings.riderMarkerColorArgb),
+            radiusPx = 18f * scale,
+            workPath = arrowPath,
+            corePath = corePath,
+            fillPaint = riderArrowPaint,
+            strokePaint = riderArrowStrokePaint,
+            corePaint = riderArrowCorePaint
+        )
         canvas.restore()
 
         val boxGrowth = 1f + (ts - 1f) * 0.55f

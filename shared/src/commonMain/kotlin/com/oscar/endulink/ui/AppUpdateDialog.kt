@@ -281,11 +281,15 @@ private fun AppUpdateSectionContent(
                         }
                     }
 
-                    val latestNotes = releaseInfo?.releaseNotes
-                    if (!latestNotes.isNullOrBlank()) {
+                    val upToDateNotes = resolveUpToDateNotes(
+                        currentVersion = currentVersion,
+                        remoteVersion = releaseInfo?.versionName,
+                        remoteNotes = releaseInfo?.releaseNotes
+                    )
+                    if (upToDateNotes != null) {
                         ReleaseNotesCard(
-                            title = "Cambios en v${releaseInfo?.versionName ?: currentVersion}:",
-                            notes = latestNotes
+                            title = "Cambios en v${upToDateNotes.first}:",
+                            notes = upToDateNotes.second
                         )
                     }
 
@@ -402,7 +406,7 @@ private fun AppUpdateSectionContent(
                                     modifier = Modifier.padding(top = 2.dp)
                                 )
                                 Text(
-                                    text = "Descarga el nuevo IPA desde Releases y renuévalo con Sideloadly o SideStore.",
+                                    text = "Actualiza EnduLink desde el App Store o descarga la compilación de pruebas desde Releases.",
                                     color = EnduPalette.TextSecondary,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp
@@ -497,6 +501,26 @@ private fun AppUpdateSectionContent(
     }
 }
 
+private fun resolveUpToDateNotes(
+    currentVersion: String,
+    remoteVersion: String?,
+    remoteNotes: String?
+): Pair<String, String>? {
+    val cleanRemoteVersion = remoteVersion?.trim()?.removePrefix("v")?.removePrefix("V").orEmpty()
+    val cleanRemoteNotes = remoteNotes?.trim().orEmpty()
+    if (cleanRemoteVersion.isNotBlank() &&
+        cleanRemoteNotes.isNotBlank() &&
+        AppUpdateManager.compareVersions(cleanRemoteVersion, currentVersion) >= 0
+    ) {
+        return cleanRemoteVersion to cleanRemoteNotes
+    }
+    val bundled = bundledReleaseNotesFor(currentVersion)
+    if (!bundled.isNullOrBlank()) {
+        return currentVersion to bundled
+    }
+    return null
+}
+
 @Composable
 private fun ReleaseNotesCard(
     title: String,
@@ -515,18 +539,18 @@ private fun ReleaseNotesCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 135.dp)
+                .heightIn(max = 145.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(EnduPalette.SurfaceHigh)
-                .padding(10.dp)
                 .verticalScroll(rememberScrollState())
+                .padding(10.dp)
         ) {
             Text(
                 text = notes,
                 color = EnduPalette.TextSecondary,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
-                lineHeight = 15.sp
+                lineHeight = 15.5.sp
             )
         }
     }
@@ -750,11 +774,15 @@ private fun StoreManagedVersionBlock(
                     }
                 }
 
-                val latestNotes = info?.releaseNotes
-                if (!latestNotes.isNullOrBlank()) {
+                val upToDateNotes = resolveUpToDateNotes(
+                    currentVersion = currentVersion,
+                    remoteVersion = info?.availableVersionName,
+                    remoteNotes = info?.releaseNotes
+                )
+                if (upToDateNotes != null) {
                     ReleaseNotesCard(
-                        title = "Cambios en v${info.availableVersionName ?: currentVersion}:",
-                        notes = latestNotes
+                        title = "Cambios en v${upToDateNotes.first}:",
+                        notes = upToDateNotes.second
                     )
                 }
 

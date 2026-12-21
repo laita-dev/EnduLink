@@ -1666,6 +1666,33 @@ fun WaypointCategoryIcon(
     }
 }
 
+@Composable
+fun StarRatingIcon(
+    color: Color = EnduPalette.Warning,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w * 0.5f
+        val cy = h * 0.52f
+        val outerR = minOf(w, h) * 0.44f
+        val innerR = outerR * 0.44f
+        val path = Path()
+        for (i in 0 until 10) {
+            val angleDeg = -90.0 + i * 36.0
+            val angleRad = angleDeg * kotlin.math.PI / 180.0
+            val r = if (i % 2 == 0) outerR else innerR
+            val x = cx + (r * kotlin.math.cos(angleRad)).toFloat()
+            val y = cy + (r * kotlin.math.sin(angleRad)).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(path = path, color = color)
+    }
+}
+
 
 
 

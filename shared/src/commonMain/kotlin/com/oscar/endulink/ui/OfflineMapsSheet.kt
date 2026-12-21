@@ -28,6 +28,8 @@ import com.oscar.endulink.tiles.OfflineDownloadProgress
 import com.oscar.endulink.tiles.OfflinePackageSpec
 import com.oscar.endulink.tiles.OfflineRegionPreset
 import com.oscar.endulink.tiles.TileMath
+import com.oscar.endulink.trail.offline.OfflineRoutingDownloadProgress
+import com.oscar.endulink.trail.offline.OfflineRoutingStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -55,6 +57,14 @@ fun OfflineMapsSheet(
     onCancelDownload: () -> Unit,
     onClearCache: () -> Unit,
     onClose: () -> Unit,
+    downloadedRoutingSegments: Set<String> = emptySet(),
+    routingProgress: OfflineRoutingDownloadProgress = OfflineRoutingDownloadProgress(),
+    onDownloadRoutingForPreset: (OfflineRegionPreset) -> Unit = {},
+    onCancelRoutingDownload: () -> Unit = {},
+    onDeleteRoutingSegment: (String) -> Unit = {},
+    onClearRoutingSegments: () -> Unit = {},
+    getRoutingSegmentSizeBytes: (String) -> Long = { 0L },
+    getRoutingTotalSizeBytes: () -> Long = { 0L },
     modifier: Modifier = Modifier
 ) {
     var activeTab by remember { mutableStateOf(OfflineSheetTab.DOWNLOAD) }
@@ -69,6 +79,7 @@ fun OfflineMapsSheet(
     var storageRevision by remember { mutableStateOf(0) }
 
     var totalBytes by remember { mutableStateOf(0L) }
+    var routingTotalBytes by remember { mutableStateOf(0L) }
     var layerStorage by remember { mutableStateOf<List<Triple<MapLayer, Int, Long>>>(emptyList()) }
     var isScanningStorage by remember { mutableStateOf(false) }
 
@@ -79,11 +90,19 @@ fun OfflineMapsSheet(
     }
 
     // Cálculo de caché en disco fuera del hilo de UI y solo cuando cambia la pestaña, descarga terminada o limpieza
-    LaunchedEffect(activeTab, downloadedPackages, progress.isDownloading, storageRevision) {
+    LaunchedEffect(
+        activeTab,
+        downloadedPackages,
+        downloadedRoutingSegments,
+        progress.isDownloading,
+        routingProgress.isDownloading,
+        storageRevision
+    ) {
         isScanningStorage = true
         val needPerLayer = (activeTab == OfflineSheetTab.MANAGE)
-        val (computedTotal, computedPerLayer) = withContext(Dispatchers.Default) {
+        val (computedTotal, computedRouting, computedPerLayer) = withContext(Dispatchers.Default) {
             val tot = getCacheSizeBytes(null)
+            val rTot = getRoutingTotalSizeBytes()
             val perLayer = if (needPerLayer) {
                 MapLayer.entries.mapNotNull { lay ->
                     val size = getCacheSizeBytes(lay)
@@ -93,9 +112,10 @@ fun OfflineMapsSheet(
             } else {
                 emptyList()
             }
-            tot to perLayer
+            Triple(tot, rTot, perLayer)
         }
         totalBytes = computedTotal
+        routingTotalBytes = computedRouting
         if (needPerLayer) {
             layerStorage = computedPerLayer
         }
@@ -153,10 +173,16 @@ fun OfflineMapsSheet(
                         fontSize = 16.5.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    val sizeText = if (isScanningStorage && totalBytes == 0L) "calculando..." else "${formatBytesCompact(totalBytes)} en caché"
+                    val combinedBytes = totalBytes + routingTotalBytes
+                    val sizeText = if (isScanningStorage && combinedBytes == 0L) "calculando..." else "${formatBytesCompact(combinedBytes)} ocupados"
+                    val summaryPrefix = if (downloadedRoutingSegments.isNotEmpty()) {
+                        "${downloadedPackages.size} zonas · ${downloadedRoutingSegments.size} rutas"
+                    } else {
+                        "${downloadedPackages.size} zonas"
+                    }
                     Text(
-                        text = "${downloadedPackages.size} zonas · $sizeText",
-                        color = if (downloadedPackages.isNotEmpty()) EnduPalette.Success else EnduPalette.TextMuted,
+                        text = "$summaryPrefix · $sizeText",
+                        color = if (downloadedPackages.isNotEmpty() || downloadedRoutingSegments.isNotEmpty()) EnduPalette.Success else EnduPalette.TextMuted,
                         fontSize = 11.sp
                     )
                 }
@@ -208,7 +234,7 @@ fun OfflineMapsSheet(
                             OfflineTabButton(
                                 label = "Descargados",
                                 isSelected = (activeTab == OfflineSheetTab.MANAGE),
-                                badge = "${downloadedPackages.size}",
+                                badge = "${downloadedPackages.size + downloadedRoutingSegments.size}",
                                 onClick = { activeTab = OfflineSheetTab.MANAGE },
                                 modifier = Modifier.weight(1f)
                             )
@@ -221,6 +247,15 @@ fun OfflineMapsSheet(
                             OfflineProgressCard(
                                 progress = progress,
                                 onCancelDownload = onCancelDownload
+                            )
+                        }
+                    }
+
+                    if (routingProgress.isDownloading) {
+                        item(key = "routing_download_progress") {
+                            OfflineRoutingProgressCard(
+                                progress = routingProgress,
+                                onCancelDownload = onCancelRoutingDownload
                             )
                         }
                     }
@@ -262,13 +297,22 @@ fun OfflineMapsSheet(
                         } else {
                             items(filteredPresets, key = { it.id }) { preset ->
                                 val existingEntry = downloadedPackageByPresetLayer[preset.id to offlineTargetLayer]
+                                val requiredRoutingSegs = remember(preset.id) {
+                                    OfflineRoutingStore.segmentsForPreset(preset)
+                                }
+                                val hasRoutingCoverage = requiredRoutingSegs.isNotEmpty() &&
+                                    requiredRoutingSegs.all { it in downloadedRoutingSegments }
                                 OfflinePresetRow(
                                     preset = preset,
                                     offlineTargetLayer = offlineTargetLayer,
                                     selectedMaxZoomOverride = selectedMaxZoomOverride,
                                     existingEntry = existingEntry,
+                                    hasRoutingCoverage = hasRoutingCoverage,
+                                    routingSegmentCount = requiredRoutingSegs.size,
+                                    isRoutingDownloading = routingProgress.isDownloading && routingProgress.label == preset.name,
                                     progress = progress,
                                     onDownload = { effMaxZ -> onDownloadRegion(preset, offlineTargetLayer, effMaxZ) },
+                                    onDownloadRouting = { onDownloadRoutingForPreset(preset) },
                                     onCancelDownload = onCancelDownload,
                                     onRemove = { key ->
                                         onRemovePackage(key)
@@ -291,6 +335,23 @@ fun OfflineMapsSheet(
                                 },
                                 onClearLayerCache = { lay ->
                                     onClearLayerCache(lay)
+                                    storageRevision++
+                                }
+                            )
+                        }
+
+                        // Tarjeta de datos de enrutado offline (.rd5)
+                        item(key = "routing_storage_card") {
+                            OfflineRoutingStorageCard(
+                                segments = downloadedRoutingSegments.sorted(),
+                                totalBytes = routingTotalBytes,
+                                getSegmentSizeBytes = getRoutingSegmentSizeBytes,
+                                onDeleteSegment = { seg ->
+                                    onDeleteRoutingSegment(seg)
+                                    storageRevision++
+                                },
+                                onClearAll = {
+                                    onClearRoutingSegments()
                                     storageRevision++
                                 }
                             )
@@ -650,8 +711,12 @@ private fun OfflinePresetRow(
     offlineTargetLayer: MapLayer,
     selectedMaxZoomOverride: Int?,
     existingEntry: Pair<String, OfflinePackageSpec>?,
+    hasRoutingCoverage: Boolean,
+    routingSegmentCount: Int,
+    isRoutingDownloading: Boolean,
     progress: OfflineDownloadProgress,
     onDownload: (Int) -> Unit,
+    onDownloadRouting: () -> Unit,
     onCancelDownload: () -> Unit,
     onRemove: (String) -> Unit
 ) {
@@ -727,19 +792,20 @@ private fun OfflinePresetRow(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
                 )
-                if (existingEntry != null) {
-                    Text(
-                        text = "Guardado hasta Z${existingEntry.second.maxZoom} · ${preset.category}",
-                        color = EnduPalette.TextMuted,
-                        fontSize = 10.sp
-                    )
-                } else {
-                    Text(
-                        text = preset.category,
-                        color = EnduPalette.TextMuted,
-                        fontSize = 10.sp
-                    )
+                val routingStatusText = when {
+                    isRoutingDownloading -> "Descargando rutas offline..."
+                    hasRoutingCoverage -> "Rutas offline listas ($routingSegmentCount seg.)"
+                    else -> "Sin datos de rutas offline"
                 }
+                Text(
+                    text = if (existingEntry != null) {
+                        "Guardado hasta Z${existingEntry.second.maxZoom} · $routingStatusText"
+                    } else {
+                        "${preset.category} · $routingStatusText"
+                    },
+                    color = if (hasRoutingCoverage) EnduPalette.Success else EnduPalette.TextMuted,
+                    fontSize = 10.sp
+                )
             }
 
             Spacer(modifier = Modifier.width(8.dp))
@@ -806,6 +872,26 @@ private fun OfflinePresetRow(
                                 text = if (isDownloaded) "Actualizar" else "Descargar",
                                 color = if (isDownloaded) EnduPalette.TextPrimary else Color.White,
                                 fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (!hasRoutingCoverage && !isRoutingDownloading && existingEntry != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(EnduPalette.Accent.copy(alpha = 0.16f))
+                                .border(0.8.dp, EnduPalette.Accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                .clickable { onDownloadRouting() }
+                                .padding(horizontal = 8.dp)
+                        ) {
+                            Text(
+                                text = "+ Rutas",
+                                color = EnduPalette.Accent,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -1079,6 +1165,171 @@ private fun OfflineDownloadedPackageRow(
                 color = EnduPalette.Accent,
                 trackColor = EnduPalette.Outline
             )
+        }
+    }
+}
+
+@Composable
+private fun OfflineRoutingProgressCard(
+    progress: OfflineRoutingDownloadProgress,
+    onCancelDownload: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = EnduPalette.Surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, EnduPalette.Success.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Rutas offline (${progress.segmentIndex}/${progress.totalSegments}): ${progress.currentSegment}",
+                    color = EnduPalette.Success,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Cancelar",
+                    color = EnduPalette.Danger,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable { onCancelDownload() }
+                        .padding(4.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            if (progress.totalBytes > 0L) {
+                val pct = (progress.downloadedBytes.toFloat() / progress.totalBytes.toFloat()).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { pct },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = EnduPalette.Success,
+                    trackColor = EnduPalette.Outline
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${formatBytesCompact(progress.downloadedBytes)} / ${formatBytesCompact(progress.totalBytes)} (${(pct * 100).toInt()}%) · ${progress.label}",
+                    color = EnduPalette.TextSecondary,
+                    fontSize = 10.5.sp
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = EnduPalette.Success,
+                    trackColor = EnduPalette.Outline
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Conectando con servidor de rutas BRouter...",
+                    color = EnduPalette.TextSecondary,
+                    fontSize = 10.5.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineRoutingStorageCard(
+    segments: List<String>,
+    totalBytes: Long,
+    getSegmentSizeBytes: (String) -> Long,
+    onDeleteSegment: (String) -> Unit,
+    onClearAll: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(EnduPalette.Surface)
+            .border(0.5.dp, EnduPalette.Outline, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Datos de rutas offline (${segments.size})",
+                    color = EnduPalette.TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (segments.isEmpty()) {
+                        "Sin segmentos descargados · Sin cobertura los enlaces serán en línea recta"
+                    } else {
+                        "Carreteras, pistas y senderos · ${formatBytesCompact(totalBytes)}"
+                    },
+                    color = if (segments.isEmpty()) EnduPalette.TextMuted else EnduPalette.Success,
+                    fontSize = 10.5.sp
+                )
+            }
+            if (segments.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(EnduPalette.Danger.copy(alpha = 0.14f))
+                        .clickable { onClearAll() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    TrashDeleteIcon(color = EnduPalette.Danger, size = 12.dp)
+                    Text(
+                        text = "Borrar",
+                        color = EnduPalette.Danger,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        if (segments.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                segments.forEach { seg ->
+                    val sz = remember(seg, totalBytes) { getSegmentSizeBytes(seg) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EnduPalette.SurfaceHigh)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "${seg.removeSuffix(".rd5")}: ${formatBytesCompact(sz)}",
+                            color = EnduPalette.TextSecondary,
+                            fontSize = 10.5.sp
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable { onDeleteSegment(seg) }
+                        ) {
+                            CloseCrossIcon(color = EnduPalette.TextMuted, size = 10.dp)
+                        }
+                    }
+                }
+            }
         }
     }
 }

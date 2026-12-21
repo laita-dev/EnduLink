@@ -84,6 +84,8 @@ fun App() {
     val bikeSearchRemainingSeconds by controller.bikeSearchRemainingSeconds.collectAsState()
     val offlineProgress by controller.offlineProgress.collectAsState()
     val downloadedPackages by controller.tileStore.downloadedPackages.collectAsState()
+    val downloadedRoutingSegments by controller.offlineRoutingStore.downloadedSegments.collectAsState()
+    val routingDownloadProgress by controller.offlineRoutingStore.downloadProgress.collectAsState()
     val tileRevision by controller.tileRevision.collectAsState()
     val inAppToast by PlatformToastCenter.toast.collectAsState()
 
@@ -115,6 +117,7 @@ fun App() {
     val pendingBugReportsCount by controller.pendingBugReportsCount.collectAsState()
     val lastCrashLog by controller.lastCrashLog.collectAsState()
     val isSubmittingBugReport by controller.isSubmittingBugReport.collectAsState()
+    val lastSeenWhatsNewVersion by controller.lastSeenWhatsNewVersion.collectAsState()
 
     val keepScreenOn = when (displaySettings.keepScreenOnMode) {
         KeepScreenOnMode.OFF -> false
@@ -157,7 +160,16 @@ fun App() {
     var hasUpdateAvailable by remember { mutableStateOf(false) }
     var showAutoUpdateDialog by remember { mutableStateOf(false) }
     var updatePromptDismissed by remember { mutableStateOf(false) }
+    var whatsNewDismissedInSession by remember { mutableStateOf(false) }
     var routeForDetailId by remember { mutableStateOf<String?>(null) }
+
+    val showWhatsNewDialog = !whatsNewDismissedInSession &&
+        lastSeenWhatsNewVersion != CURRENT_WHATS_NEW_VERSION &&
+        !showAutoUpdateDialog &&
+        !showSettingsScreen &&
+        !isNavigating &&
+        !isRecording &&
+        !showBugReportSheet
 
     LaunchedEffect(Unit) {
         val available = if (com.oscar.endulink.platform.PlatformAppUpdater.isStoreManagedDistribution()) {
@@ -177,6 +189,7 @@ fun App() {
     var routeToEditId by remember { mutableStateOf<String?>(null) }
     var showGroupSheet by remember { mutableStateOf(false) }
     var selectedGroupMemberId by remember { mutableStateOf<String?>(null) }
+    var showRiderMarkerPicker by remember { mutableStateOf(false) }
 
     val selectedGroupMember: GroupMember? = selectedGroupMemberId?.let { id ->
         groupMembers.firstOrNull { it.id == id }
@@ -228,6 +241,10 @@ fun App() {
                 showAutoUpdateDialog = false
                 updatePromptDismissed = true
             }
+            showWhatsNewDialog -> {
+                whatsNewDismissedInSession = true
+                controller.markWhatsNewSeen(CURRENT_WHATS_NEW_VERSION)
+            }
             showSettingsScreen -> showSettingsScreen = false
             showLayersPanel -> showLayersPanel = false
             showSearchSheet -> {
@@ -256,6 +273,7 @@ fun App() {
                 waypointToEdit = null
             }
             selectedGroupMemberId != null -> selectedGroupMemberId = null
+            showRiderMarkerPicker -> showRiderMarkerPicker = false
             showGroupSheet -> showGroupSheet = false
             routeToEditId != null -> routeToEditId = null
             routeForDetailId != null -> routeForDetailId = null
@@ -323,7 +341,14 @@ fun App() {
                     onSelectGroupMember = { member ->
                         selectedWaypointForDetail = null
                         routeForDetailId = null
+                        showRiderMarkerPicker = false
                         selectedGroupMemberId = member.id
+                    },
+                    onTapRiderMarker = {
+                        selectedWaypointForDetail = null
+                        routeForDetailId = null
+                        selectedGroupMemberId = null
+                        showRiderMarkerPicker = true
                     },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -802,6 +827,14 @@ fun App() {
                         onCancelDownload = { controller.cancelOfflineDownload() },
                         onClearCache = { controller.tileStore.clearDiskCache() },
                         onClose = { showOfflineSheet = false },
+                        downloadedRoutingSegments = downloadedRoutingSegments,
+                        routingProgress = routingDownloadProgress,
+                        onDownloadRoutingForPreset = { preset -> controller.downloadRoutingForPreset(preset) },
+                        onCancelRoutingDownload = { controller.cancelRoutingDownload() },
+                        onDeleteRoutingSegment = { seg -> controller.deleteRoutingSegment(seg) },
+                        onClearRoutingSegments = { controller.clearRoutingSegments() },
+                        getRoutingSegmentSizeBytes = { seg -> controller.offlineRoutingStore.segmentSizeBytes(seg) },
+                        getRoutingTotalSizeBytes = { controller.offlineRoutingStore.totalSizeBytes() },
                         modifier = Modifier
                             .fillMaxSize()
                             .zIndex(35f)
@@ -840,6 +873,8 @@ fun App() {
                         onSetZoom = { controller.setBikeZoom(it) },
                         onSetOrientation = { controller.setBikeOrientation(it) },
                         onSetTileMagnification = { controller.setBikeTileMagnification(it) },
+                        onSetTftHudFontScale = { controller.setBikeHudFontScale(it) },
+                        riderSpeedKmh = rider.speedKmh,
                         onSetAutoZoomBySpeed = { controller.setBikeAutoZoomBySpeed(it) },
                         onSetAutoZoomConfig = { lowSpd, midSpd, lowZ, midZ, highZ ->
                             controller.setBikeAutoZoomConfig(lowSpd, midSpd, lowZ, midZ, highZ)
@@ -1026,6 +1061,30 @@ fun App() {
                         onClose = { showWaypointsSheet = false },
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
+                }
+
+                // Selector rápido de icono y color del marcador de ubicación al tocar sobre la flecha en el mapa
+                if (showRiderMarkerPicker) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                            .zIndex(28f),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        RiderMarkerPickerCard(
+                            selectedIcon = displaySettings.riderMarkerIcon,
+                            selectedColorArgb = displaySettings.riderMarkerColorArgb,
+                            onSelectIcon = { newIcon ->
+                                controller.updateAppDisplaySettings { it.copy(riderMarkerIcon = newIcon) }
+                            },
+                            onSelectColorArgb = { newArgb ->
+                                controller.updateAppDisplaySettings { it.copy(riderMarkerColorArgb = newArgb) }
+                            },
+                            onDismiss = { showRiderMarkerPicker = false }
+                        )
+                    }
                 }
 
                 // Diálogo para guardar/editar Waypoint con categoría
@@ -1268,6 +1327,21 @@ fun App() {
                         onDismiss = {
                             showAutoUpdateDialog = false
                             updatePromptDismissed = true
+                        }
+                    )
+                }
+
+                // Diálogo único de novedades de la versión (con agradecimiento beta solo en Android)
+                if (showWhatsNewDialog) {
+                    WhatsNewDialog(
+                        onDismiss = {
+                            whatsNewDismissedInSession = true
+                            controller.markWhatsNewSeen(CURRENT_WHATS_NEW_VERSION)
+                        },
+                        onOpenBugReport = {
+                            whatsNewDismissedInSession = true
+                            controller.markWhatsNewSeen(CURRENT_WHATS_NEW_VERSION)
+                            controller.openBugReportSheet()
                         }
                     )
                 }

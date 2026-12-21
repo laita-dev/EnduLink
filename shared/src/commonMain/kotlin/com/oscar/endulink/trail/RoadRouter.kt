@@ -3,6 +3,7 @@ package com.oscar.endulink.trail
 import com.oscar.endulink.group.createInternetHttpClient
 import com.oscar.endulink.ride.NextTurnCue
 import com.oscar.endulink.ride.TurnDirection
+import com.oscar.endulink.trail.offline.OfflineBRouterEngine
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -381,6 +382,21 @@ object RoadRouter {
             }
         }
 
+        currentCoroutineContext().ensureActive()
+
+        // Motor de enrutado offline real sobre segmentos .rd5 de BRouter descargados localmente
+        val offlineRd5 = runCatching {
+            OfflineBRouterEngine.calculateRoute(
+                stops = allPoints,
+                destinationName = destinationName,
+                profile = profile,
+                customLabel = customSingleLabel
+            )
+        }.getOrNull()
+        if (offlineRd5 != null) {
+            return@withContext listOf(offlineRd5)
+        }
+
         val offline = buildOfflineRoute(
             stops = allPoints,
             destinationName = destinationName,
@@ -430,6 +446,18 @@ object RoadRouter {
 
         if (!osrmResult.isNullOrEmpty()) return@withContext osrmResult
         currentCoroutineContext().ensureActive()
+
+        val offlineRd5 = runCatching {
+            OfflineBRouterEngine.calculateRoute(
+                stops = allPoints,
+                destinationName = destinationName,
+                profile = profile,
+                customLabel = customSingleLabel
+            )
+        }.getOrNull()
+        if (offlineRd5 != null) {
+            return@withContext listOf(offlineRd5)
+        }
 
         val offline = buildOfflineRoute(
             stops = allPoints,
@@ -554,6 +582,28 @@ object RoadRouter {
         }
 
         currentCoroutineContext().ensureActive()
+
+        val offlineRd5Loops = bearings.take(2).mapNotNull { brg ->
+            currentCoroutineContext().ensureActive()
+            val vias = generateLoopWaypoints(
+                origin = origin,
+                targetDistanceKm = targetDistanceKm,
+                bearingDeg = brg,
+                windingFactor = profile.windingFactor
+            )
+            val stops = listOf(origin) + vias + listOf(origin)
+            runCatching {
+                OfflineBRouterEngine.calculateRoute(
+                    stops = stops,
+                    destinationName = routeName,
+                    profile = profile,
+                    customLabel = "Loop ${cardinalLabel(brg.roundToInt())}"
+                )
+            }.getOrNull()
+        }
+        if (offlineRd5Loops.isNotEmpty()) {
+            return@withContext deduplicateRouteLabels(offlineRd5Loops)
+        }
 
         val fallbackVias = generateLoopWaypoints(
             origin = origin,
@@ -739,7 +789,7 @@ object RoadRouter {
         )
     }
 
-    private fun buildGeometricTurnSteps(
+    internal fun buildGeometricTurnSteps(
         coords: List<GeoCoord>,
         gpxPoints: List<GPXPoint>,
         profile: RouteTerrainProfile

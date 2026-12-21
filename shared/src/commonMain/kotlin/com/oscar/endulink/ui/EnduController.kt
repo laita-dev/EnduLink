@@ -6,6 +6,7 @@ import com.oscar.endulink.platform.*
 import com.oscar.endulink.ride.*
 import com.oscar.endulink.tiles.*
 import com.oscar.endulink.trail.*
+import com.oscar.endulink.trail.offline.OfflineRoutingStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,6 +138,9 @@ class EnduController {
     private val _isSubmittingBugReport = MutableStateFlow(false)
     val isSubmittingBugReport: StateFlow<Boolean> = _isSubmittingBugReport.asStateFlow()
 
+    private val _lastSeenWhatsNewVersion = MutableStateFlow("")
+    val lastSeenWhatsNewVersion: StateFlow<String> = _lastSeenWhatsNewVersion.asStateFlow()
+
     val destinationRoadRoute: CalculatedRoadRoute?
         get() {
             val list = _destinationRouteOptions.value
@@ -248,6 +252,7 @@ class EnduController {
     private val lastNotifiedMemberAlerts = mutableMapOf<String, Pair<RiderStatus, String>>()
 
     // Descargas Offline
+    val offlineRoutingStore: OfflineRoutingStore = OfflineRoutingStore.shared
     private val _offlineProgress = MutableStateFlow(OfflineDownloadProgress())
     val offlineProgress: StateFlow<OfflineDownloadProgress> = _offlineProgress.asStateFlow()
 
@@ -336,6 +341,7 @@ class EnduController {
         val normalizedRide = savedSettings.rideSettings.normalized()
         _appDisplaySettings.value = normalizedDisplay
         _rideSettings.value = normalizedRide
+        _lastSeenWhatsNewVersion.value = savedSettings.lastSeenWhatsNewVersion
         lastPersistedCoord = savedSettings.lastKnownCoordinate
         val initialCoord = locationProvider.currentTelemetry.coordinate ?: savedSettings.lastKnownCoordinate
         if (initialCoord != null) {
@@ -812,7 +818,8 @@ class EnduController {
             _bikeState.value == BikeState.GREETED ||
             (_bikeState.value == BikeState.LISTENING && _bikeSearchRemainingSeconds.value != null)
         val inGroup = groupManager.activeRoomCode.value != null
-        val isDownloadingOffline = _offlineProgress.value.isDownloading
+        val isDownloadingOffline = _offlineProgress.value.isDownloading ||
+            offlineRoutingStore.downloadProgress.value.isDownloading
         val shouldKeepAlive = _isNavigating.value || _isRecording.value || isBikeOpen || inGroup || isDownloadingOffline
         val shouldHighPowerGps = _isNavigating.value || _isRecording.value ||
             _bikeState.value == BikeState.SHOWING || _bikeState.value == BikeState.GREETED ||
@@ -929,7 +936,8 @@ class EnduController {
             groupConfig = groupManager.config.value,
             appDisplaySettings = _appDisplaySettings.value,
             rideSettings = _rideSettings.value,
-            lastKnownCoordinate = lastPersistedCoord ?: riderTelemetry.value.coordinate
+            lastKnownCoordinate = lastPersistedCoord ?: riderTelemetry.value.coordinate,
+            lastSeenWhatsNewVersion = _lastSeenWhatsNewVersion.value
         )
     }
 
@@ -1051,6 +1059,12 @@ class EnduController {
         recomputeRideInfo(forceSunRefresh = true)
         persistSettings()
         refreshStaticPreview()
+    }
+
+    fun markWhatsNewSeen(version: String) {
+        if (_lastSeenWhatsNewVersion.value == version) return
+        _lastSeenWhatsNewVersion.value = version
+        persistSettings()
     }
 
     fun setLayer(layer: MapLayer) {
@@ -1380,7 +1394,7 @@ class EnduController {
                         fitCoordinates(first.coordinates)
                     }
                     if (!isAutoRecalculate && first.isOfflineFallback) {
-                        _statusBannerMessage.value = "Sin cobertura · Enlace directo offline (${(first.distanceKm * 10.0).roundToInt() / 10.0} km)"
+                        _statusBannerMessage.value = "Sin red ni datos de rutas offline aquí · Enlace directo (${(first.distanceKm * 10.0).roundToInt() / 10.0} km)"
                     }
                     if (!isAutoRecalculate && autoShareWithGroup && groupManager.activeRoomCode.value != null) {
                         groupManager.shareRoute(
@@ -1536,7 +1550,7 @@ class EnduController {
                 _isCalculatingApproach.value = false
 
                 if (!isAutoRecalculate && firstApproach?.isOfflineFallback == true) {
-                    _statusBannerMessage.value = "Sin cobertura · Enlace directo offline (${(firstApproach.distanceKm * 10.0).roundToInt() / 10.0} km)"
+                    _statusBannerMessage.value = "Sin red ni datos de rutas offline aquí · Enlace directo (${(firstApproach.distanceKm * 10.0).roundToInt() / 10.0} km)"
                 } else if (isAutoRecalculate && firstApproach != null && !firstApproach.isOfflineFallback) {
                     _statusBannerMessage.value = "Enlace recalculado: ${(firstApproach.distanceKm * 10.0).roundToInt() / 10.0} km (~${firstApproach.expectedMinutes} min)"
                 }
@@ -2440,9 +2454,17 @@ class EnduController {
     }
 
     fun setBikeZoom(zoom: Int) {
-        _bikeMapConfig.value = _bikeMapConfig.value.copy(zoom = zoom.coerceIn(8, 18))
+        _bikeMapConfig.value = _bikeMapConfig.value.copy(
+            zoom = zoom.coerceIn(8, 18),
+            autoZoomBySpeed = false
+        )
         persistSettings()
         refreshStaticPreview()
+    }
+
+    fun setBikeHudFontScale(scale: Float) {
+        val clamped = scale.coerceIn(1.0f, 1.4f)
+        updateAppDisplaySettings { it.copy(tftHudFontScale = clamped) }
     }
 
     fun setBikeOrientation(orientation: String) {
@@ -2805,6 +2827,33 @@ class EnduController {
             packageKey = packageKey,
             onProgress = { prog -> handleOfflineProgressUpdate(prog) }
         )
+        // Descargar también los segmentos .rd5 de BRouter si aún no están en disco para enrutado offline real
+        if (!offlineRoutingStore.hasCoverageForPreset(preset) && !offlineRoutingStore.downloadProgress.value.isDownloading) {
+            downloadRoutingForPreset(preset)
+        }
+    }
+
+    fun downloadRoutingForPreset(preset: OfflineRegionPreset) {
+        offlineRoutingStore.downloadForPreset(preset) { ok, msg ->
+            updateBackgroundKeepAlive()
+            if (ok || _statusBannerMessage.value == null) {
+                _statusBannerMessage.value = msg
+            }
+        }
+        updateBackgroundKeepAlive()
+    }
+
+    fun cancelRoutingDownload() {
+        offlineRoutingStore.cancelDownload()
+        updateBackgroundKeepAlive()
+    }
+
+    fun deleteRoutingSegment(segmentName: String) {
+        offlineRoutingStore.deleteSegment(segmentName)
+    }
+
+    fun clearRoutingSegments() {
+        offlineRoutingStore.clearAllSegments()
     }
 
     fun cancelOfflineDownload() {
@@ -2838,6 +2887,13 @@ class EnduController {
                 }
             }
         )
+        val coords = route.points.map { GeoCoord(it.latitude, it.longitude) }
+        if (coords.isNotEmpty() && !offlineRoutingStore.hasCoverageFor(coords) && !offlineRoutingStore.downloadProgress.value.isDownloading) {
+            offlineRoutingStore.downloadForCoords(coords, route.name) { _, _ ->
+                updateBackgroundKeepAlive()
+            }
+            updateBackgroundKeepAlive()
+        }
     }
 
     fun clearLastCrashLog() {

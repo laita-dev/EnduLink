@@ -31,6 +31,14 @@ class SettingsStoreTest {
         assertEquals(35, display.gpxOffTrackThresholdMeters)
         assertEquals(KeepScreenOnMode.OFF, display.keepScreenOnMode)
         assertEquals(DEFAULT_APP_ACCENT_ARGB, display.accentColorArgb)
+        assertEquals(RiderMarkerIcon.ARROW, display.riderMarkerIcon)
+        assertEquals(DEFAULT_RIDER_MARKER_ARGB, display.riderMarkerColorArgb)
+
+        val customMarker = SettingsStore.decodeSettings(
+            """{"lanTestingDefaultApplied":true,"appDisplaySettings":{"riderMarkerIcon":"MOTO","riderMarkerColorArgb":4294929152}}"""
+        ).appDisplaySettings
+        assertEquals(RiderMarkerIcon.MOTO, customMarker.riderMarkerIcon)
+        assertEquals(0xFFFF6B00L, customMarker.riderMarkerColorArgb)
 
         assertEquals(1.0f, decoded.bikeMapConfig.tftHudFontScale)
         assertTrue(decoded.bikeMapConfig.showWaypointLabelsOnTft)
@@ -38,6 +46,12 @@ class SettingsStoreTest {
         assertEquals(1.0f, decoded.bikeMapConfig.trackStrokeScale)
         assertTrue(decoded.bikeMapConfig.showTrackDirectionArrows)
         assertTrue(decoded.bikeMapConfig.showWaypointsOnTft)
+        assertEquals("", decoded.lastSeenWhatsNewVersion)
+
+        val seenWhatsNew = SettingsStore.decodeSettings(
+            """{"lanTestingDefaultApplied":true,"lastSeenWhatsNewVersion":"0.6.0"}"""
+        )
+        assertEquals("0.6.0", seenWhatsNew.lastSeenWhatsNewVersion)
     }
 
     @Test

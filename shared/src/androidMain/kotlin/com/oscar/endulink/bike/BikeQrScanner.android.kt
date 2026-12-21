@@ -215,9 +215,21 @@ internal object AndroidBikeWifiConnector {
     @Volatile
     var lastSuggestedPass: String? = null
     @Volatile
-    var lastSuggestionRefreshMs: Long = 0L
+    var lastScanRequestMs: Long = 0L
     @Volatile
     var onWifiChanged: (() -> Unit)? = null
+
+    private const val MIN_SCAN_INTERVAL_MS = 35_000L
+
+    @Suppress("DEPRECATION")
+    fun requestThrottledScan(wifiManager: WifiManager) {
+        val now = System.currentTimeMillis()
+        if (now - lastScanRequestMs < MIN_SCAN_INTERVAL_MS) return
+        lastScanRequestMs = now
+        try {
+            wifiManager.startScan()
+        } catch (_: Exception) {}
+    }
 
     fun ensurePassiveWifiMonitor(cm: ConnectivityManager) {
         if (passiveMonitorRegistered) return
@@ -339,16 +351,17 @@ actual fun connectToBikeWifi(
             }
             val built = suggestionBuilder.build()
             suggestion = built
-            try {
-                wifiManager.removeNetworkSuggestions(listOf(built))
-            } catch (_: Exception) {}
-            wifiManager.addNetworkSuggestions(listOf(built))
-            AndroidBikeWifiConnector.lastSuggestedSsid = cleanSsid
-            AndroidBikeWifiConnector.lastSuggestedPass = password
-            AndroidBikeWifiConnector.lastSuggestionRefreshMs = System.currentTimeMillis()
-            try {
-                wifiManager.startScan()
-            } catch (_: Exception) {}
+            val alreadySuggested = AndroidBikeWifiConnector.lastSuggestedSsid == cleanSsid &&
+                AndroidBikeWifiConnector.lastSuggestedPass == password
+            if (!alreadySuggested) {
+                try {
+                    wifiManager.removeNetworkSuggestions(listOf(built))
+                } catch (_: Exception) {}
+                wifiManager.addNetworkSuggestions(listOf(built))
+                AndroidBikeWifiConnector.lastSuggestedSsid = cleanSsid
+                AndroidBikeWifiConnector.lastSuggestedPass = password
+            }
+            AndroidBikeWifiConnector.requestThrottledScan(wifiManager)
         } catch (_: Exception) {}
 
         // En Android 11+ (API 30+), ACTION_WIFI_ADD_NETWORKS DEBE lanzarse con startActivityForResult
@@ -371,9 +384,7 @@ actual fun connectToBikeWifi(
 
                 if (savedOrExists) {
                     CoroutineScope(Dispatchers.Main).launch {
-                        try {
-                            wifiManager.startScan()
-                        } catch (_: Exception) {}
+                        AndroidBikeWifiConnector.requestThrottledScan(wifiManager)
 
                         var joinedBikeWifi = false
                         val targetQr = BikeQr(cleanSsid, cleanSsid, password, "", "")
@@ -469,11 +480,11 @@ actual fun nudgeBikeWifiReconnect(ssid: String, password: String) {
     if (wifiManager != null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                val now = System.currentTimeMillis()
-                val shouldRefreshSuggestion = AndroidBikeWifiConnector.lastSuggestedSsid != cleanSsid ||
-                    AndroidBikeWifiConnector.lastSuggestedPass != password ||
-                    (now - AndroidBikeWifiConnector.lastSuggestionRefreshMs) >= 25_000L
-                if (shouldRefreshSuggestion) {
+                // Registrar la sugerencia solo una vez por (SSID, password): borrarla y re-añadirla en bucle
+                // reinicia el estado en Android 11+/HyperOS y puede bloquear la auto-conexión a redes sin Internet.
+                val needsSuggestion = AndroidBikeWifiConnector.lastSuggestedSsid != cleanSsid ||
+                    AndroidBikeWifiConnector.lastSuggestedPass != password
+                if (needsSuggestion) {
                     val suggestionBuilder = WifiNetworkSuggestion.Builder()
                         .setSsid(cleanSsid)
                         .setIsAppInteractionRequired(false)
@@ -485,21 +496,16 @@ actual fun nudgeBikeWifiReconnect(ssid: String, password: String) {
                         suggestionBuilder.setWpa2Passphrase(password)
                     }
                     val built = suggestionBuilder.build()
-                    try {
-                        wifiManager.removeNetworkSuggestions(listOf(built))
-                    } catch (_: Exception) {}
                     wifiManager.addNetworkSuggestions(listOf(built))
                     AndroidBikeWifiConnector.lastSuggestedSsid = cleanSsid
                     AndroidBikeWifiConnector.lastSuggestedPass = password
-                    AndroidBikeWifiConnector.lastSuggestionRefreshMs = now
                 }
             } catch (_: Exception) {}
-            try {
-                wifiManager.startScan()
-            } catch (_: Exception) {}
+            // Respetar el límite de Android 10+ (4 escaneos / 2 min) para evitar throttling del sistema
+            AndroidBikeWifiConnector.requestThrottledScan(wifiManager)
         } else {
+            AndroidBikeWifiConnector.requestThrottledScan(wifiManager)
             try {
-                wifiManager.startScan()
                 wifiManager.reconnect()
             } catch (_: Exception) {}
         }

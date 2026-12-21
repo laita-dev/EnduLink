@@ -70,6 +70,7 @@ fun InteractiveMap(
     onSelectWaypoint: (GPXWaypoint) -> Unit = {},
     onSelectRoute: (GPXRoute) -> Unit = {},
     onSelectGroupMember: (GroupMember) -> Unit = {},
+    onTapRiderMarker: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // Escuchar revisiones de teselas descargadas para repintado reactivo inmediato
@@ -199,6 +200,7 @@ fun InteractiveMap(
     val currentIsPickingOnMap by rememberUpdatedState(isPickingOnMap)
     val currentLayer by rememberUpdatedState(layer)
     val currentPinScale by rememberUpdatedState(pinScale)
+    val currentOnTapRiderMarker by rememberUpdatedState(onTapRiderMarker)
     // En iOS 16+, MKMapView cambia a globo 3D esférico con zoom lejano (< 12.5), lo que desalinea
     // tracks GPX y la flecha GPS (proyectados en Web Mercator 2D). Con zoom < 12.5 usamos teselas
     // Web Mercator 2D exactas y con zoom >= 12.5 mantenemos Apple Maps nativo de alta nitidez.
@@ -243,6 +245,22 @@ fun InteractiveMap(
                         val (centerFracX, centerFracY) = TileMath.latLonToFractionalTile(curCenter.latitude, curCenter.longitude, zInt)
                         val pinOffsetPx = (14f * currentPinScale).dp.toPx().toDouble()
                         val hitRadiusPx = (28f * currentPinScale).dp.toPx().toDouble()
+
+                        // Comprobar primero si se ha pulsado sobre tu propio marcador de ubicación
+                        val tappedRider = controller.riderTelemetry.value.coordinate?.let { rCoord ->
+                            val (rFracX, rFracY) = TileMath.latLonToFractionalTile(rCoord.latitude, rCoord.longitude, zInt)
+                            val unrotX = (rFracX - centerFracX) * tileSizePx
+                            val unrotY = (rFracY - centerFracY) * tileSizePx
+                            val screenX = screenCenterX + (unrotX * cos(rad) - unrotY * sin(rad))
+                            val screenY = screenCenterY + (unrotX * sin(rad) + unrotY * cos(rad))
+                            val dx = tapOffset.x - screenX
+                            val dy = tapOffset.y - screenY
+                            sqrt(dx * dx + dy * dy) <= 28.dp.toPx().toDouble()
+                        } == true
+                        if (tappedRider) {
+                            currentOnTapRiderMarker()
+                            return@detectMapInteractions
+                        }
 
                         // Comprobar si se ha pulsado sobre un indicador de borde (compañero fuera de pantalla)
                         val edgePadPx = 8.dp.toPx()
@@ -740,7 +758,14 @@ fun InteractiveMap(
             // 15. Icono del Piloto con precisión GPS y Rumbo
             rider.coordinate?.let { riderCoord ->
                 val riderPos = geoToScreen(riderCoord)
-                drawRiderMarker(riderPos, rider, liveRiderAngle, riderArrowPath)
+                drawRiderMarker(
+                    pos = riderPos,
+                    rider = rider,
+                    riderAngle = liveRiderAngle,
+                    arrowPath = riderArrowPath,
+                    markerIcon = displaySettings.riderMarkerIcon,
+                    markerColor = Color(displaySettings.riderMarkerColorArgb)
+                )
             }
         }
 
@@ -1477,7 +1502,9 @@ private fun DrawScope.drawRiderMarker(
     pos: Offset,
     rider: RiderTelemetry,
     riderAngle: Float,
-    arrowPath: Path
+    arrowPath: Path,
+    markerIcon: RiderMarkerIcon = RiderMarkerIcon.ARROW,
+    markerColor: Color = Color(DEFAULT_RIDER_MARKER_ARGB)
 ) {
     if (rider.horizontalAccuracyM in 1.0..50.0) {
         drawCircle(
@@ -1487,22 +1514,14 @@ private fun DrawScope.drawRiderMarker(
         )
     }
 
-    // La escena completa ya está rotada por -heading, por lo que el rumbo en coordenadas
-    // locales de escena es directamente riderAngle (donde Y negativo es el Norte)
-    val tipLen = 13.dp.toPx()
-    val wingW = 9.dp.toPx()
-    val wingBack = 9.dp.toPx()
-    val tailIn = 4.5.dp.toPx()
-    rotate(degrees = riderAngle, pivot = pos) {
-        arrowPath.reset()
-        arrowPath.moveTo(pos.x, pos.y - tipLen)
-        arrowPath.lineTo(pos.x + wingW, pos.y + wingBack)
-        arrowPath.lineTo(pos.x, pos.y + tailIn)
-        arrowPath.lineTo(pos.x - wingW, pos.y + wingBack)
-        arrowPath.close()
-        drawPath(path = arrowPath, color = Color.Black, style = Stroke(width = 2.8.dp.toPx(), join = StrokeJoin.Round))
-        drawPath(path = arrowPath, color = Color(0xFF, 0xD7, 0x00))
-    }
+    drawRiderMarkerShape(
+        center = pos,
+        icon = markerIcon,
+        fillColor = markerColor,
+        radiusPx = 13.dp.toPx(),
+        angleDeg = riderAngle,
+        workPath = arrowPath
+    )
 }
 
 /**

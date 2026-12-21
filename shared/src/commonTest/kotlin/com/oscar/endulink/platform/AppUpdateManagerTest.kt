@@ -110,7 +110,8 @@ class AppUpdateManagerTest {
 
         assertEquals("0.5.3", AppUpdateManager.formatPlayStoreVersionCode(505))
         assertEquals("0.5.4", AppUpdateManager.formatPlayStoreVersionCode(506))
-        assertEquals("0.6.0", AppUpdateManager.formatPlayStoreVersionCode(602))
+        assertEquals("0.6.0", AppUpdateManager.formatPlayStoreVersionCode(600))
+        assertEquals("0.6.1", AppUpdateManager.formatPlayStoreVersionCode(601))
         assertEquals("0.5.0", AppUpdateManager.formatPlayStoreVersionCode(500))
         assertNull(AppUpdateManager.formatPlayStoreVersionCode(0))
     }
