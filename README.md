@@ -32,29 +32,25 @@ Conecta tu móvil por Wi-Fi a cuadros TFT compatibles con **EasyConn / Carbit Ri
 
 ---
 
-## Cómo instalarla (Fase Beta)
+## Descargas oficiales
 
-EnduLink se encuentra actualmente en **fase beta abierta** tanto en **Google Play** como en **TestFlight**. Puedes consultar también la [**web del proyecto**](https://laita-dev.github.io/EnduLink/).
+EnduLink ya está disponible en producción en **Google Play** y **App Store**. Puedes consultar también la [**web del proyecto**](https://laita-dev.github.io/EnduLink/).
 
 ---
 
-### Android (Google Play Beta)
+### Android (Google Play)
 
 > **Requisitos:** Android 8.0 (API 26) o superior.
 
-1. **Únete al grupo de testers:** [groups.google.com/g/endulink-testers](https://groups.google.com/g/endulink-testers)
-2. **Activa tu acceso a la beta:** [play.google.com/apps/testing/com.laitadev.endulink](https://play.google.com/apps/testing/com.laitadev.endulink)
-3. **Descarga la app** desde esa misma página o directamente aquí: [play.google.com/store/apps/details?id=com.laitadev.endulink](https://play.google.com/store/apps/details?id=com.laitadev.endulink)
+- **Descargar en Google Play:** [play.google.com/store/apps/details?id=com.laitadev.endulink](https://play.google.com/store/apps/details?id=com.laitadev.endulink)
 
 ---
 
-### iOS / iPadOS (TestFlight)
+### iOS / iPadOS (App Store)
 
 > **Requisitos:** iPhone o iPad con **iOS / iPadOS 16.0 o superior**.
 
-1. Descarga **TestFlight** desde la App Store en tu iPhone o iPad.
-2. **Únete a la beta aquí:** [testflight.apple.com/join/h2wHdAjP](https://testflight.apple.com/join/h2wHdAjP)
-3. Pulsa **Instalar** dentro de TestFlight para recibir las actualizaciones automáticamente.
+- **Descargar en App Store:** [apps.apple.com/app/id6840091831](https://apps.apple.com/app/id6840091831)
 
 ---
 
@@ -76,4 +72,4 @@ EnduLink se encuentra actualmente en **fase beta abierta** tanto en **Google Pla
 
 ## Licencia
 
-Copyright © 2026 Oscar Laita (`laita-dev`). Todos los derechos reservados. Consulta el archivo [LICENSE](LICENSE) para más información: las versiones oficiales publicadas en nuestros canales oficiales (Google Play y App Store / TestFlight) son de uso personal y gratuito, pero **no está permitida la copia, modificación, redistribución ni publicación en tiendas de aplicaciones** sin autorización expresa por escrito.
+Copyright © 2026 Oscar Laita (`laita-dev`). Todos los derechos reservados. Consulta el archivo [LICENSE](LICENSE) para más información: las versiones oficiales publicadas en nuestros canales oficiales (Google Play y App Store) son de uso personal y gratuito, pero **no está permitida la copia, modificación, redistribución ni publicación en tiendas de aplicaciones** sin autorización expresa por escrito.
