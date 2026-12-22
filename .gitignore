@@ -69,3 +69,6 @@ __pycache__/
 # Agentes y skills locales
 .agents/
 
+# Vídeos promocionales generados localmente
+store-assets/promo-video/
+
