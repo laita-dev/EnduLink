@@ -1,11 +1,15 @@
 package com.oscar.endulink.platform
 
+import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.Surface
+import com.oscar.endulink.bike.AndroidVideoEncoderMode
 import com.oscar.endulink.bike.BikePicture
 import com.oscar.endulink.bike.PictureRequest
 import kotlinx.coroutines.*
@@ -18,12 +22,43 @@ actual class PlatformH264Encoder actual constructor(
     private val renderFrameRgba: (width: Int, height: Int) -> ByteArray?,
     @Suppress("unused")
     private val renderFrameBgraInts: ((width: Int, height: Int) -> IntArray?)?,
+    private val renderFrameToNativeCanvas: ((nativeCanvas: Any, width: Int, height: Int) -> Boolean)?,
+    private val preferredEncoderMode: () -> AndroidVideoEncoderMode,
+    private val preferSurfaceInAuto: () -> Boolean,
+    private val adaptiveIdleFpsEnabled: () -> Boolean,
+    private val isMotionOrSceneActive: () -> Boolean,
+    private val useExperimentalMainProfile: () -> Boolean,
     private val onStats: ((EncoderStats) -> Unit)?,
     private val log: (String) -> Unit
 ) : BikePicture {
 
+    private enum class EncoderTier(val label: String) {
+        HW_YUV_OPT("hw-yuv-opt"),
+        HW_YUV_BASIC("hw-yuv-basic"),
+        HW_SURFACE("hw-surface"),
+        SW_YUV("sw-yuv")
+    }
+
+    private data class EncoderSession(
+        val codec: MediaCodec,
+        val codecName: String,
+        val tierPlan: List<EncoderTier>,
+        val planPos: Int,
+        val tier: EncoderTier,
+        val profileLabel: String,
+        val configuredColorFormat: Int,
+        val inputSurface: Surface?,
+        val inputStride: Int,
+        val inputSliceHeight: Int,
+        val inputColorFormat: Int,
+        val bufferLayout: YuvBufferLayout
+    )
+
     private val codecLock = Any()
     private var codec: MediaCodec? = null
+    private var activeSession: EncoderSession? = null
+    private var inputSurface: Surface? = null
+    private var surfaceBitmap: Bitmap? = null
     @kotlin.concurrent.Volatile
     private var isRunning = false
     private val chunkQueue = LinkedBlockingQueue<ByteArray>(MAX_BACKLOG)
@@ -32,6 +67,12 @@ actual class PlatformH264Encoder actual constructor(
     private var bytesEncodedWindow = 0L
     private var framesEncodedWindow = 0
     private var windowStartMs = 0L
+    private var loggedInputPath = false
+    private var loggedFeedError = false
+    private var learnedMaxQueueCap: Int? = null
+    private var consecutiveFeedFailures = 0
+    private var framesFedWithoutOutput = 0
+    private var totalEncodedFrames = 0L
 
     private val bitrateController = AdaptiveBitrateController()
     @kotlin.concurrent.Volatile
@@ -43,9 +84,14 @@ actual class PlatformH264Encoder actual constructor(
 
     companion object {
         private const val MIME_TYPE = "video/avc"
+        private const val I_FRAME_INTERVAL_SEC = 4
+        private const val IDLE_FRAME_INTERVAL_MS = 333L // ~3 FPS en parado
+        private const val IDLE_WAKE_SLICE_MS = 25L
         private const val MAX_BACKLOG = 2
         private const val STALE_FRAME_TIMEOUT_MS = 450L
         private const val MIN_FORCED_SYNC_INTERVAL_MS = 1000L
+        private const val MAX_CONSECUTIVE_FEED_FAILURES = 5
+        private const val MAX_FRAMES_WITHOUT_OUTPUT_BEFORE_FAILOVER = 30
     }
 
     actual override fun start(request: PictureRequest): Boolean {
@@ -53,6 +99,7 @@ actual class PlatformH264Encoder actual constructor(
         val width = request.encodedWidth
         val height = request.encodedHeight
         val fps = if (request.fps in 5..30) request.fps else 15
+        val allowAdaptiveIdle = request.fps <= 0
         val customBit = customBitrateKbps()
         val bitrate = bitrateController.reset(request, customBit)
         appliedBitrateBps = bitrate
@@ -61,19 +108,42 @@ actual class PlatformH264Encoder actual constructor(
             log("Ajustando bitrate solicitado (${customBit} kbps) al techo óptimo del TFT (${bitrate / 1000} kbps)")
         }
 
+        val modePref = preferredEncoderMode()
+        val preferSurf = preferSurfaceInAuto()
+        val useMain = useExperimentalMainProfile()
+        val tierPlan = buildTierPlan(modePref, preferSurf)
+
         return try {
-            val encoder = createAndStartEncoder(width, height, fps, bitrate)
-            codec = encoder
+            val session = createAndStartEncoder(
+                width = width,
+                height = height,
+                fps = fps,
+                bitrate = bitrate,
+                tierPlan = tierPlan,
+                startPos = 0,
+                wantMainProfile = useMain
+            )
+            synchronized(codecLock) {
+                codec = session.codec
+                activeSession = session
+                inputSurface = session.inputSurface
+                spsPps = null
+                loggedInputPath = false
+                loggedFeedError = false
+                learnedMaxQueueCap = null
+                consecutiveFeedFailures = 0
+                framesFedWithoutOutput = 0
+                totalEncodedFrames = 0L
+            }
             isRunning = true
-            spsPps = null
             chunkQueue.clear()
             lastQueuedFrameMs = 0L
             lastForcedSyncMs = 0L
 
             encoderJob = CoroutineScope(Dispatchers.Default).launch {
-                runEncodingLoop(width, height, fps)
+                runEncodingLoop(session, width, height, fps, allowAdaptiveIdle, useMain)
             }
-            log("MediaCodec H.264 iniciado: ${width}x${height} a $fps FPS, ${bitrate / 1000} kbps")
+            logSessionStarted(session, width, height, fps, bitrate, modePref, allowAdaptiveIdle)
             true
         } catch (e: Exception) {
             log("Fallo al iniciar MediaCodec H.264: ${e.message}")
@@ -82,78 +152,350 @@ actual class PlatformH264Encoder actual constructor(
         }
     }
 
-    private fun createAndStartEncoder(width: Int, height: Int, fps: Int, bitrate: Int): MediaCodec {
-        // 1. Intentar perfil Baseline + CBR + 0 B-frames (elimina picos VBR en I-frames y latencia de reordenación)
-        try {
-            val encoder = MediaCodec.createEncoderByType(MIME_TYPE)
+    private fun buildTierPlan(
+        mode: AndroidVideoEncoderMode,
+        preferSurfaceInAuto: Boolean
+    ): List<EncoderTier> = when (mode) {
+        AndroidVideoEncoderMode.AUTO -> if (preferSurfaceInAuto) {
+            listOf(EncoderTier.HW_SURFACE, EncoderTier.HW_YUV_OPT, EncoderTier.HW_YUV_BASIC, EncoderTier.SW_YUV)
+        } else {
+            listOf(EncoderTier.HW_YUV_OPT, EncoderTier.HW_YUV_BASIC, EncoderTier.HW_SURFACE, EncoderTier.SW_YUV)
+        }
+        AndroidVideoEncoderMode.HARDWARE_YUV ->
+            listOf(EncoderTier.HW_YUV_OPT, EncoderTier.HW_YUV_BASIC, EncoderTier.SW_YUV)
+        AndroidVideoEncoderMode.HARDWARE_SURFACE ->
+            listOf(EncoderTier.HW_SURFACE, EncoderTier.HW_YUV_OPT, EncoderTier.SW_YUV)
+        AndroidVideoEncoderMode.SOFTWARE ->
+            listOf(EncoderTier.SW_YUV)
+    }
+
+    private fun logSessionStarted(
+        session: EncoderSession,
+        width: Int,
+        height: Int,
+        fps: Int,
+        bitrate: Int,
+        modePref: AndroidVideoEncoderMode,
+        allowAdaptiveIdle: Boolean
+    ) {
+        val modeDesc = if (session.inputSurface != null) {
+            "Surface"
+        } else {
+            AndroidYuvFramePacker.colorFormatName(session.configuredColorFormat)
+        }
+        val idleFlag = if (allowAdaptiveIdle && adaptiveIdleFpsEnabled()) "on" else "off"
+        log(
+            "MediaCodec H.264 iniciado: ${width}x${height} a $fps FPS, ${bitrate / 1000} kbps · " +
+                "codec=${session.codecName} (${session.tier.label}, pref=${modePref.shortLabel}) · " +
+                "perfil=${session.profileLabel} · I-frame=${I_FRAME_INTERVAL_SEC}s · idleFPS=$idleFlag · " +
+                "modo=$modeDesc · input={stride=${session.inputStride}, sliceHeight=${session.inputSliceHeight}, " +
+                "color=${AndroidYuvFramePacker.colorFormatName(session.inputColorFormat)}}"
+        )
+    }
+
+    private fun createAndStartEncoder(
+        width: Int,
+        height: Int,
+        fps: Int,
+        bitrate: Int,
+        tierPlan: List<EncoderTier>,
+        startPos: Int,
+        wantMainProfile: Boolean
+    ): EncoderSession {
+        var lastError: Exception? = null
+        for (pos in startPos until tierPlan.size) {
+            val tier = tierPlan[pos]
             try {
-                val caps = runCatching { encoder.codecInfo.getCapabilitiesForType(MIME_TYPE) }.getOrNull()
-                val encCaps = caps?.encoderCapabilities
-                val format = MediaFormat.createVideoFormat(MIME_TYPE, width, height).apply {
-                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
-                    setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                    setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-
-                    if (encCaps != null) {
-                        when {
-                            encCaps.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) ->
-                                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
-                            encCaps.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR) ->
-                                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-                        }
+                return when (tier) {
+                    EncoderTier.HW_YUV_OPT -> startCodecSession(
+                        codecFactory = { MediaCodec.createEncoderByType(MIME_TYPE) },
+                        tierPlan = tierPlan,
+                        planPos = pos,
+                        tier = tier,
+                        width = width,
+                        height = height,
+                        fps = fps,
+                        bitrate = bitrate,
+                        useSurface = false,
+                        applyAdvancedTuning = true,
+                        wantMainProfile = wantMainProfile
+                    )
+                    EncoderTier.HW_YUV_BASIC -> startCodecSession(
+                        codecFactory = { MediaCodec.createEncoderByType(MIME_TYPE) },
+                        tierPlan = tierPlan,
+                        planPos = pos,
+                        tier = tier,
+                        width = width,
+                        height = height,
+                        fps = fps,
+                        bitrate = bitrate,
+                        useSurface = false,
+                        applyAdvancedTuning = false,
+                        wantMainProfile = false
+                    )
+                    EncoderTier.HW_SURFACE -> startCodecSession(
+                        codecFactory = { MediaCodec.createEncoderByType(MIME_TYPE) },
+                        tierPlan = tierPlan,
+                        planPos = pos,
+                        tier = tier,
+                        width = width,
+                        height = height,
+                        fps = fps,
+                        bitrate = bitrate,
+                        useSurface = true,
+                        applyAdvancedTuning = true,
+                        wantMainProfile = wantMainProfile
+                    )
+                    EncoderTier.SW_YUV -> {
+                        val softwareCodecName = findSoftwareAvcEncoderName()
+                            ?: throw IllegalStateException("No se encontró codificador H.264 por software")
+                        startCodecSession(
+                            codecFactory = { MediaCodec.createByCodecName(softwareCodecName) },
+                            tierPlan = tierPlan,
+                            planPos = pos,
+                            tier = tier,
+                            width = width,
+                            height = height,
+                            fps = fps,
+                            bitrate = bitrate,
+                            useSurface = false,
+                            applyAdvancedTuning = false,
+                            wantMainProfile = false
+                        )
                     }
-
-                    val profiles = caps?.profileLevels
-                    if (profiles != null) {
-                        val hasConstrained = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 &&
-                            profiles.any { it.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline }
-                        val hasBaseline = profiles.any { it.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline }
-                        val chosenProfile = when {
-                            hasConstrained -> MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline
-                            hasBaseline -> MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline
-                            else -> 0
-                        }
-                        if (chosenProfile != 0) {
-                            setInteger(MediaFormat.KEY_PROFILE, chosenProfile)
-                            val maxLevel = profiles
-                                .filter { it.profile == chosenProfile }
-                                .maxOfOrNull { it.level } ?: 0
-                            if (maxLevel > 0) {
-                                val targetLevel = minOf(maxLevel, MediaCodecInfo.CodecProfileLevel.AVCLevel31)
-                                setInteger(MediaFormat.KEY_LEVEL, targetLevel)
-                            }
-                        }
-                    }
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-                    }
-                    setInteger(MediaFormat.KEY_PRIORITY, 0)
-                    setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
                 }
-                encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                encoder.start()
-                return encoder
-            } catch (inner: Exception) {
-                runCatching { encoder.release() }
-                throw inner
+            } catch (e: Exception) {
+                lastError = e
             }
-        } catch (_: Exception) {
-            // 2. Fallback universal garantizado si el SoC rechaza claves opcionales de perfil/latencia
-            val fallbackEncoder = MediaCodec.createEncoderByType(MIME_TYPE)
-            val basicFormat = MediaFormat.createVideoFormat(MIME_TYPE, width, height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
+        }
+        throw lastError ?: IllegalStateException("Ningún codificador H.264 disponible para ${width}x${height}")
+    }
+
+    private fun startCodecSession(
+        codecFactory: () -> MediaCodec,
+        tierPlan: List<EncoderTier>,
+        planPos: Int,
+        tier: EncoderTier,
+        width: Int,
+        height: Int,
+        fps: Int,
+        bitrate: Int,
+        useSurface: Boolean,
+        applyAdvancedTuning: Boolean,
+        wantMainProfile: Boolean
+    ): EncoderSession {
+        val encoder = codecFactory()
+        var createdSurface: Surface? = null
+        try {
+            val codecInfo = runCatching { encoder.codecInfo }.getOrNull()
+            val codecName = runCatching { encoder.name }.getOrNull() ?: codecInfo?.name ?: "desconocido"
+            val caps = runCatching { codecInfo?.getCapabilitiesForType(MIME_TYPE) }.getOrNull()
+
+            val configuredColorFormat = if (useSurface) {
+                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+            } else {
+                AndroidYuvFramePacker.pickBestYuvColorFormat(caps?.colorFormats)
+            }
+
+            var profileLabel = "Default"
+            val format = MediaFormat.createVideoFormat(MIME_TYPE, width, height).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, configuredColorFormat)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_SEC)
+
+                if (applyAdvancedTuning) {
+                    profileLabel = applyOptimalH264Tuning(caps, fps, wantMainProfile, useSurface)
+                }
             }
-            fallbackEncoder.configure(basicFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            fallbackEncoder.start()
-            return fallbackEncoder
+
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            if (useSurface) {
+                createdSurface = encoder.createInputSurface()
+            }
+            encoder.start()
+
+            val negotiatedFormat = runCatching { encoder.inputFormat }.getOrNull()
+            val inputStride = negotiatedFormat.readPositiveInt(MediaFormat.KEY_STRIDE, width).coerceAtLeast(width)
+            val inputSliceHeight = negotiatedFormat.readPositiveInt(MediaFormat.KEY_SLICE_HEIGHT, height).coerceAtLeast(height)
+            val inputColorFormat = negotiatedFormat.readPositiveInt(MediaFormat.KEY_COLOR_FORMAT, configuredColorFormat)
+            val bufferLayout = AndroidYuvFramePacker.resolveYuvBufferLayout(inputColorFormat, caps?.colorFormats)
+
+            return EncoderSession(
+                codec = encoder,
+                codecName = codecName,
+                tierPlan = tierPlan,
+                planPos = planPos,
+                tier = tier,
+                profileLabel = profileLabel,
+                configuredColorFormat = configuredColorFormat,
+                inputSurface = createdSurface,
+                inputStride = inputStride,
+                inputSliceHeight = inputSliceHeight,
+                inputColorFormat = inputColorFormat,
+                bufferLayout = bufferLayout
+            )
+        } catch (e: Exception) {
+            runCatching { createdSurface?.release() }
+            runCatching { encoder.release() }
+            throw e
+        }
+    }
+
+    private fun tryFailoverToNextTier(
+        current: EncoderSession,
+        width: Int,
+        height: Int,
+        fps: Int,
+        wantMainProfile: Boolean,
+        allowAdaptiveIdle: Boolean,
+        reason: String
+    ): EncoderSession? {
+        if (!isRunning || current.planPos + 1 >= current.tierPlan.size) return null
+        val nextPos = current.planPos + 1
+        log("MediaCodec (${current.tier.label}) $reason · cambiando automáticamente a ${current.tierPlan[nextPos].label}...")
+        return try {
+            val nextSession = createAndStartEncoder(
+                width = width,
+                height = height,
+                fps = fps,
+                bitrate = appliedBitrateBps,
+                tierPlan = current.tierPlan,
+                startPos = nextPos,
+                wantMainProfile = wantMainProfile
+            )
+            synchronized(codecLock) {
+                if (!isRunning) {
+                    runCatching { nextSession.inputSurface?.release() }
+                    runCatching { nextSession.codec.stop() }
+                    runCatching { nextSession.codec.release() }
+                    return null
+                }
+                val oldCodec = codec
+                val oldSurface = inputSurface
+                codec = nextSession.codec
+                activeSession = nextSession
+                inputSurface = nextSession.inputSurface
+                spsPps = null
+                loggedInputPath = false
+                loggedFeedError = false
+                learnedMaxQueueCap = null
+                consecutiveFeedFailures = 0
+                framesFedWithoutOutput = 0
+                totalEncodedFrames = 0L
+                if (oldCodec != null) {
+                    runCatching { oldCodec.stop() }
+                    runCatching { oldCodec.release() }
+                }
+                if (oldSurface != null) {
+                    runCatching { oldSurface.release() }
+                }
+            }
+            chunkQueue.clear()
+            lastQueuedFrameMs = 0L
+            logSessionStarted(nextSession, width, height, fps, appliedBitrateBps, preferredEncoderMode(), allowAdaptiveIdle)
+            nextSession
+        } catch (e: Exception) {
+            log("Fallo al escalar MediaCodec al siguiente modo: ${e.message}")
+            null
+        }
+    }
+
+    private fun MediaFormat.applyOptimalH264Tuning(
+        caps: MediaCodecInfo.CodecCapabilities?,
+        fps: Int,
+        wantMainProfile: Boolean,
+        useSurface: Boolean
+    ): String {
+        val encCaps = caps?.encoderCapabilities
+        if (encCaps != null) {
+            when {
+                encCaps.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) ->
+                    setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+                encCaps.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR) ->
+                    setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+            }
+        }
+
+        var chosenLabel = "Auto"
+        val profiles = caps?.profileLevels
+        if (profiles != null) {
+            val hasMain = profiles.any { it.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileMain }
+            val hasConstrained = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 &&
+                profiles.any { it.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline }
+            val hasBaseline = profiles.any { it.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline }
+            val chosenProfile = when {
+                wantMainProfile && hasMain -> {
+                    chosenLabel = "Main"
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileMain
+                }
+                hasConstrained -> {
+                    chosenLabel = "ConstrainedBaseline"
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline
+                }
+                hasBaseline -> {
+                    chosenLabel = "Baseline"
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline
+                }
+                else -> 0
+            }
+            if (chosenProfile != 0) {
+                setInteger(MediaFormat.KEY_PROFILE, chosenProfile)
+                val maxLevel = profiles
+                    .filter { it.profile == chosenProfile }
+                    .maxOfOrNull { it.level } ?: 0
+                if (maxLevel > 0) {
+                    val targetLevel = minOf(maxLevel, MediaCodecInfo.CodecProfileLevel.AVCLevel31)
+                    setInteger(MediaFormat.KEY_LEVEL, targetLevel)
+                }
+            }
+        }
+
+        // Etiquetado explícito BT.601 rango limitado (16..235) acorde a nuestra conversión RGBA->YUV
+        if (!useSurface) {
+            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT601_PAL)
+            setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+            setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+        }
+        setInteger(MediaFormat.KEY_PRIORITY, 0)
+        setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
+        return chosenLabel
+    }
+
+    private fun findSoftwareAvcEncoderName(): String? {
+        return runCatching {
+            val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            codecs.firstOrNull { info ->
+                if (!info.isEncoder) return@firstOrNull false
+                if (!info.supportedTypes.any { it.equals(MIME_TYPE, ignoreCase = true) }) return@firstOrNull false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    info.isSoftwareOnly
+                } else {
+                    val name = info.name.lowercase()
+                    name.startsWith("c2.android.") || name.startsWith("omx.google.")
+                }
+            }?.name
+        }.getOrNull()
+    }
+
+    private fun MediaFormat?.readPositiveInt(key: String, fallback: Int): Int {
+        if (this == null) return fallback
+        return try {
+            if (containsKey(key)) {
+                val value = getInteger(key)
+                if (value > 0) value else fallback
+            } else {
+                fallback
+            }
+        } catch (_: Exception) {
+            fallback
         }
     }
 
@@ -207,7 +549,12 @@ actual class PlatformH264Encoder actual constructor(
         encoderJob = null
         synchronized(codecLock) {
             val active = codec
+            val surface = inputSurface
+            val bmp = surfaceBitmap
             codec = null
+            activeSession = null
+            inputSurface = null
+            surfaceBitmap = null
             if (active != null) {
                 try {
                     active.stop()
@@ -215,6 +562,12 @@ actual class PlatformH264Encoder actual constructor(
                 try {
                     active.release()
                 } catch (_: Exception) {}
+            }
+            if (surface != null) {
+                runCatching { surface.release() }
+            }
+            if (bmp != null) {
+                runCatching { bmp.recycle() }
             }
         }
         chunkQueue.clear()
@@ -235,12 +588,24 @@ actual class PlatformH264Encoder actual constructor(
         }
     }
 
-    private suspend fun runEncodingLoop(width: Int, height: Int, fps: Int) {
-        var frameIndex = 0L
-        val yuvBuffer = ByteArray(width * height * 3 / 2)
+    private suspend fun runEncodingLoop(
+        initialSession: EncoderSession,
+        width: Int,
+        height: Int,
+        fps: Int,
+        allowAdaptiveIdle: Boolean,
+        wantMainProfile: Boolean
+    ) {
+        var session = initialSession
+        var scratchWidth = maxOf(width, session.inputStride)
+        var yRowScratch = ByteArray(scratchWidth)
+        var uvRowScratch = ByteArray(scratchWidth)
+        var vRowScratch = ByteArray((scratchWidth + 1) / 2)
         val bufferInfo = MediaCodec.BufferInfo()
-        val frameIntervalMs = (1000L / fps.coerceAtLeast(5)).coerceAtLeast(16L)
+        val activeFrameIntervalMs = (1000L / fps.coerceAtLeast(5)).coerceAtLeast(16L)
         windowStartMs = SystemClock.elapsedRealtime()
+        val streamStartMs = windowStartMs
+        var lastPtsUs = -1L
         var nextTargetMs = windowStartMs
         bytesEncodedWindow = 0L
         framesEncodedWindow = 0
@@ -270,32 +635,107 @@ actual class PlatformH264Encoder actual constructor(
                     }
                 }
 
-                val rgba = try {
-                    renderFrameRgba(width, height)
-                } catch (_: Exception) {
-                    null
+                val nowFeedMs = SystemClock.elapsedRealtime()
+                val rawPtsUs = (nowFeedMs - streamStartMs) * 1000L
+                val ptsUs = if (rawPtsUs > lastPtsUs) rawPtsUs else lastPtsUs + 1000L
+
+                val fedOk = if (session.inputSurface != null) {
+                    feedSurfaceInput(width, height)
+                } else {
+                    val rgba = try {
+                        renderFrameRgba(width, height)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (!isRunning) break
+                    if (rgba != null && rgba.size >= width * height * 4) {
+                        feedYuvInput(
+                            session = session,
+                            rgba = rgba,
+                            width = width,
+                            height = height,
+                            ptsUs = ptsUs,
+                            yRowScratch = yRowScratch,
+                            uvRowScratch = uvRowScratch,
+                            vRowScratch = vRowScratch
+                        )
+                    } else {
+                        false
+                    }
                 }
 
                 if (!isRunning) break
 
-                if (rgba != null && rgba.size >= width * height * 4) {
-                    rgbaToYuv420SemiPlanar(rgba, yuvBuffer, width, height)
-                    feedInput(yuvBuffer, frameIndex * 1_000_000L / fps)
-                    frameIndex++
+                if (fedOk) {
+                    lastPtsUs = ptsUs
+                    if (totalEncodedFrames == 0L) {
+                        framesFedWithoutOutput++
+                    }
                 }
 
                 drainOutput(bufferInfo, initialWaitUs = 12_000L)
 
+                // Failover automático si el códec hardware falla repetidamente al alimentar o no produce salida
+                val failoverReason = when {
+                    consecutiveFeedFailures >= MAX_CONSECUTIVE_FEED_FAILURES ->
+                        "acumuló $consecutiveFeedFailures errores consecutivos al alimentar frames"
+                    totalEncodedFrames == 0L && framesFedWithoutOutput >= MAX_FRAMES_WITHOUT_OUTPUT_BEFORE_FAILOVER ->
+                        "no emitió tramas H.264 tras $framesFedWithoutOutput frames"
+                    else -> null
+                }
+                if (failoverReason != null && session.planPos + 1 < session.tierPlan.size) {
+                    val upgraded = tryFailoverToNextTier(
+                        current = session,
+                        width = width,
+                        height = height,
+                        fps = fps,
+                        wantMainProfile = wantMainProfile,
+                        allowAdaptiveIdle = allowAdaptiveIdle,
+                        reason = failoverReason
+                    )
+                    if (upgraded != null) {
+                        session = upgraded
+                        val nextScratchWidth = maxOf(width, session.inputStride)
+                        if (nextScratchWidth > scratchWidth) {
+                            scratchWidth = nextScratchWidth
+                            yRowScratch = ByteArray(scratchWidth)
+                            uvRowScratch = ByteArray(scratchWidth)
+                            vRowScratch = ByteArray((scratchWidth + 1) / 2)
+                        }
+                        continue
+                    }
+                }
+
                 val now = SystemClock.elapsedRealtime()
                 reportStatsIfDue(now)
 
-                nextTargetMs += frameIntervalMs
-                if (now > nextTargetMs + frameIntervalMs) {
-                    nextTargetMs = now + frameIntervalMs
+                // FPS adaptativos en parado: ~3 FPS (333 ms) sin movimiento ni cambios recientes; despertar instantáneo a 15 FPS
+                val isIdleNow = allowAdaptiveIdle &&
+                    totalEncodedFrames >= 10L &&
+                    adaptiveIdleFpsEnabled() &&
+                    !isMotionOrSceneActive()
+                val targetIntervalMs = if (isIdleNow) IDLE_FRAME_INTERVAL_MS else activeFrameIntervalMs
+
+                nextTargetMs += targetIntervalMs
+                if (now > nextTargetMs + activeFrameIntervalMs) {
+                    nextTargetMs = now + targetIntervalMs
                 }
-                val sleepTime = nextTargetMs - now
-                if (sleepTime > 0) {
-                    delay(sleepTime)
+                if (isIdleNow) {
+                    while (isRunning && currentCoroutineContext().isActive) {
+                        val rem = nextTargetMs - SystemClock.elapsedRealtime()
+                        if (rem <= 0L) break
+                        if (!adaptiveIdleFpsEnabled() || isMotionOrSceneActive()) {
+                            nextTargetMs = SystemClock.elapsedRealtime()
+                            break
+                        }
+                        delay(minOf(rem, IDLE_WAKE_SLICE_MS))
+                        reportStatsIfDue(SystemClock.elapsedRealtime())
+                    }
+                } else {
+                    val sleepTime = nextTargetMs - now
+                    if (sleepTime > 0) {
+                        delay(sleepTime)
+                    }
                 }
             }
         } catch (_: CancellationException) {
@@ -319,19 +759,196 @@ actual class PlatformH264Encoder actual constructor(
         }
     }
 
-    private fun feedInput(yuv: ByteArray, ptsUs: Long) {
+    private fun feedSurfaceInput(width: Int, height: Int): Boolean {
         synchronized(codecLock) {
-            if (!isRunning) return
-            val encoder = codec ?: return
+            if (!isRunning) return false
+            val surface = inputSurface ?: return false
+            return try {
+                val directDrawer = renderFrameToNativeCanvas
+                if (directDrawer != null) {
+                    val canvas = surface.lockCanvas(null)
+                    val drewDirect = try {
+                        directDrawer.invoke(canvas, width, height)
+                    } finally {
+                        surface.unlockCanvasAndPost(canvas)
+                    }
+                    if (drewDirect) {
+                        consecutiveFeedFailures = 0
+                        if (!loggedInputPath) {
+                            loggedInputPath = true
+                            log("MediaCodec entrada Surface DIRECTA a Canvas activa (${width}x${height} · cero copia RGBA->YUV)")
+                        }
+                        return true
+                    }
+                }
+
+                // Fallback si no hay drawer directo: renderRgba -> Bitmap -> Surface
+                val rgba = renderFrameRgba(width, height) ?: return false
+                if (rgba.size < width * height * 4) return false
+                var bmp = surfaceBitmap
+                if (bmp == null || bmp.width != width || bmp.height != height || bmp.isRecycled) {
+                    bmp?.recycle()
+                    bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    surfaceBitmap = bmp
+                }
+                bmp.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
+                val canvas = surface.lockCanvas(null)
+                try {
+                    canvas.drawBitmap(bmp, 0f, 0f, null)
+                } finally {
+                    surface.unlockCanvasAndPost(canvas)
+                }
+                consecutiveFeedFailures = 0
+                if (!loggedInputPath) {
+                    loggedInputPath = true
+                    log("MediaCodec entrada Surface activa (${width}x${height})")
+                }
+                true
+            } catch (e: Exception) {
+                consecutiveFeedFailures++
+                if (!loggedFeedError) {
+                    loggedFeedError = true
+                    log("Error alimentando Surface MediaCodec: ${e.message}")
+                }
+                false
+            }
+        }
+    }
+
+    private fun feedYuvInput(
+        session: EncoderSession,
+        rgba: ByteArray,
+        width: Int,
+        height: Int,
+        ptsUs: Long,
+        yRowScratch: ByteArray,
+        uvRowScratch: ByteArray,
+        vRowScratch: ByteArray
+    ): Boolean {
+        synchronized(codecLock) {
+            if (!isRunning) return false
+            val encoder = codec ?: return false
             try {
                 val inIndex = encoder.dequeueInputBuffer(10_000L)
-                if (inIndex >= 0) {
-                    val buffer: ByteBuffer = encoder.getInputBuffer(inIndex) ?: return
-                    buffer.clear()
-                    buffer.put(yuv)
-                    encoder.queueInputBuffer(inIndex, 0, yuv.size, ptsUs, 0)
+                if (inIndex < 0) return false
+
+                // 1. Ruta preferida: MediaCodec.getInputImage() -> respeta rowStride, pixelStride y layout (NV12/NV21/I420/YV12)
+                val inputImage = if (session.configuredColorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible) {
+                    runCatching { encoder.getInputImage(inIndex) }.getOrNull()
+                } else {
+                    null
                 }
-            } catch (_: Exception) {}
+
+                if (inputImage != null && inputImage.planes.size >= 3) {
+                    val planes = inputImage.planes
+                    val yTarget = YuvPlaneTarget(planes[0].buffer, planes[0].rowStride, planes[0].pixelStride)
+                    val uTarget = YuvPlaneTarget(planes[1].buffer, planes[1].rowStride, planes[1].pixelStride)
+                    val vTarget = YuvPlaneTarget(planes[2].buffer, planes[2].rowStride, planes[2].pixelStride)
+
+                    AndroidYuvFramePacker.packRgbaIntoYuvPlanes(
+                        rgba = rgba,
+                        width = width,
+                        height = height,
+                        yPlane = yTarget,
+                        uPlane = uTarget,
+                        vPlane = vTarget,
+                        yRowScratch = yRowScratch,
+                        uRowScratch = uvRowScratch,
+                        vRowScratch = vRowScratch
+                    )
+
+                    val computedSize = AndroidYuvFramePacker.computeInputImageQueueSize(
+                        width = width,
+                        height = height,
+                        inputFormatStride = session.inputStride,
+                        inputFormatSliceHeight = session.inputSliceHeight,
+                        yPlane = yTarget,
+                        uPlane = uTarget,
+                        vPlane = vTarget
+                    )
+                    val queueSize = learnedMaxQueueCap?.let { minOf(computedSize, it) } ?: computedSize
+
+                    if (!loggedInputPath) {
+                        loggedInputPath = true
+                        log(
+                            "MediaCodec InputImage activo: " +
+                                "Y(row=${yTarget.rowStride}, px=${yTarget.pixelStride}) " +
+                                "U(row=${uTarget.rowStride}, px=${uTarget.pixelStride}) " +
+                                "V(row=${vTarget.rowStride}, px=${vTarget.pixelStride}) · " +
+                                "caps=(${yTarget.buffer.capacity()},${uTarget.buffer.capacity()},${vTarget.buffer.capacity()}) · " +
+                                "queueBytes=$queueSize"
+                        )
+                    }
+
+                    runCatching { inputImage.close() }
+                    queueInputWithCapacityRecovery(
+                        encoder = encoder,
+                        inIndex = inIndex,
+                        queueSize = queueSize,
+                        minTightSize = width * height * 3 / 2,
+                        ptsUs = ptsUs
+                    )
+                    consecutiveFeedFailures = 0
+                    return true
+                }
+
+                // 2. Fallback alineado sobre ByteBuffer usando KEY_STRIDE, KEY_SLICE_HEIGHT y KEY_COLOR_FORMAT
+                val buffer: ByteBuffer = encoder.getInputBuffer(inIndex) ?: return false
+                val queueSize = AndroidYuvFramePacker.packRgbaIntoByteBuffer(
+                    rgba = rgba,
+                    target = buffer,
+                    width = width,
+                    height = height,
+                    stride = session.inputStride,
+                    sliceHeight = session.inputSliceHeight,
+                    layout = session.bufferLayout,
+                    yRowScratch = yRowScratch,
+                    uvRowScratch = uvRowScratch,
+                    vRowScratch = vRowScratch
+                )
+
+                if (!loggedInputPath) {
+                    loggedInputPath = true
+                    log(
+                        "MediaCodec ByteBuffer alineado: layout=${session.bufferLayout} " +
+                            "stride=${session.inputStride} sliceHeight=${session.inputSliceHeight} · " +
+                            "queueBytes=$queueSize (cap=${buffer.capacity()})"
+                    )
+                }
+
+                encoder.queueInputBuffer(inIndex, 0, queueSize, ptsUs, 0)
+                consecutiveFeedFailures = 0
+                return true
+            } catch (e: Exception) {
+                consecutiveFeedFailures++
+                if (!loggedFeedError) {
+                    loggedFeedError = true
+                    log("Error alimentando frame YUV a MediaCodec: ${e.message}")
+                }
+                return false
+            }
+        }
+    }
+
+    private fun queueInputWithCapacityRecovery(
+        encoder: MediaCodec,
+        inIndex: Int,
+        queueSize: Int,
+        minTightSize: Int,
+        ptsUs: Long
+    ) {
+        try {
+            encoder.queueInputBuffer(inIndex, 0, queueSize, ptsUs, 0)
+        } catch (iae: IllegalArgumentException) {
+            val parsedCap = AndroidYuvFramePacker.parseCapacityFromCodecError(iae.message)
+            val fallbackSize = when {
+                parsedCap != null && parsedCap in 1 until queueSize -> parsedCap
+                minTightSize in 1 until queueSize -> minTightSize
+                else -> throw iae
+            }
+            learnedMaxQueueCap = fallbackSize
+            log("Ajustando queueBytes MediaCodec de $queueSize a $fallbackSize (cap real del códec)")
+            encoder.queueInputBuffer(inIndex, 0, fallbackSize, ptsUs, 0)
         }
     }
 
@@ -344,6 +961,18 @@ actual class PlatformH264Encoder actual constructor(
                 while (isRunning) {
                     val outIndex = encoder.dequeueOutputBuffer(bufferInfo, waitUs)
                     waitUs = 0L
+                    if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val outFmt = runCatching { encoder.outputFormat }.getOrNull()
+                        if (outFmt != null && spsPps == null) {
+                            val csd0 = runCatching { outFmt.getByteBuffer("csd-0") }.getOrNull()
+                            val csd1 = runCatching { outFmt.getByteBuffer("csd-1") }.getOrNull()
+                            val extracted = AndroidYuvFramePacker.extractCsdBytes(csd0, csd1)
+                            if (extracted != null && extracted.isNotEmpty()) {
+                                spsPps = extracted
+                            }
+                        }
+                        continue
+                    }
                     if (outIndex >= 0) {
                         val outBuffer = encoder.getOutputBuffer(outIndex)
                         if (outBuffer == null) {
@@ -361,14 +990,11 @@ actual class PlatformH264Encoder actual constructor(
                         if (isConfig) {
                             spsPps = chunk
                         } else {
-                            val finalPayload = if (isKey && spsPps != null) {
-                                val combined = ByteArray(spsPps!!.size + chunk.size)
-                                spsPps!!.copyInto(combined, 0)
-                                chunk.copyInto(combined, spsPps!!.size)
-                                combined
-                            } else {
-                                chunk
-                            }
+                            val finalPayload = AndroidYuvFramePacker.prependSpsPpsIfMissing(
+                                spsPps = spsPps,
+                                frame = chunk,
+                                isKeyFrame = isKey
+                            )
 
                             if (chunkQueue.remainingCapacity() == 0) {
                                 if (isKey) {
@@ -398,6 +1024,8 @@ actual class PlatformH264Encoder actual constructor(
                             }
                             bytesEncodedWindow += finalPayload.size
                             framesEncodedWindow++
+                            totalEncodedFrames++
+                            framesFedWithoutOutput = 0
                         }
                         encoder.releaseOutputBuffer(outIndex, false)
                     } else {
@@ -407,62 +1035,4 @@ actual class PlatformH264Encoder actual constructor(
             } catch (_: Exception) {}
         }
     }
-
-    private fun rgbaToYuv420SemiPlanar(rgba: ByteArray, yuv: ByteArray, width: Int, height: Int) {
-        val frameSize = width * height
-        var yIndex = 0
-        var uvIndex = frameSize
-        var rgbaIndex = 0
-
-        for (j in 0 until height) {
-            if ((j and 1) == 0) {
-                var i = 0
-                while (i + 1 < width) {
-                    val r0 = rgba[rgbaIndex].toInt() and 0xFF
-                    val g0 = rgba[rgbaIndex + 1].toInt() and 0xFF
-                    val b0 = rgba[rgbaIndex + 2].toInt() and 0xFF
-                    val y0 = (66 * r0 + 129 * g0 + 25 * b0 + 128 shr 8) + 16
-                    yuv[yIndex++] = (if (y0 > 255) 255 else if (y0 < 0) 0 else y0).toByte()
-
-                    val u = (-38 * r0 - 74 * g0 + 112 * b0 + 128 shr 8) + 128
-                    val v = (112 * r0 - 94 * g0 - 18 * b0 + 128 shr 8) + 128
-                    yuv[uvIndex++] = (if (u > 255) 255 else if (u < 0) 0 else u).toByte()
-                    yuv[uvIndex++] = (if (v > 255) 255 else if (v < 0) 0 else v).toByte()
-
-                    val r1 = rgba[rgbaIndex + 4].toInt() and 0xFF
-                    val g1 = rgba[rgbaIndex + 5].toInt() and 0xFF
-                    val b1 = rgba[rgbaIndex + 6].toInt() and 0xFF
-                    val y1 = (66 * r1 + 129 * g1 + 25 * b1 + 128 shr 8) + 16
-                    yuv[yIndex++] = (if (y1 > 255) 255 else if (y1 < 0) 0 else y1).toByte()
-
-                    rgbaIndex += 8
-                    i += 2
-                }
-                if (i < width) {
-                    val r0 = rgba[rgbaIndex].toInt() and 0xFF
-                    val g0 = rgba[rgbaIndex + 1].toInt() and 0xFF
-                    val b0 = rgba[rgbaIndex + 2].toInt() and 0xFF
-                    val y0 = (66 * r0 + 129 * g0 + 25 * b0 + 128 shr 8) + 16
-                    yuv[yIndex++] = (if (y0 > 255) 255 else if (y0 < 0) 0 else y0).toByte()
-
-                    val u = (-38 * r0 - 74 * g0 + 112 * b0 + 128 shr 8) + 128
-                    val v = (112 * r0 - 94 * g0 - 18 * b0 + 128 shr 8) + 128
-                    yuv[uvIndex++] = (if (u > 255) 255 else if (u < 0) 0 else u).toByte()
-                    yuv[uvIndex++] = (if (v > 255) 255 else if (v < 0) 0 else v).toByte()
-                    rgbaIndex += 4
-                }
-            } else {
-                for (i in 0 until width) {
-                    val r = rgba[rgbaIndex].toInt() and 0xFF
-                    val g = rgba[rgbaIndex + 1].toInt() and 0xFF
-                    val b = rgba[rgbaIndex + 2].toInt() and 0xFF
-                    rgbaIndex += 4
-
-                    val y = (66 * r + 129 * g + 25 * b + 128 shr 8) + 16
-                    yuv[yIndex++] = (if (y > 255) 255 else if (y < 0) 0 else y).toByte()
-                }
-            }
-        }
-    }
 }
-

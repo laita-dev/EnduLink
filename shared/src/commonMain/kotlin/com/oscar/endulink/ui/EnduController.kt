@@ -221,6 +221,10 @@ class EnduController {
     private var bikeLink: BikeLink? = null
     private var encoder: PlatformH264Encoder? = null
     private val bikeMapRenderer = BikeMapRenderer(tileStore)
+    private var lastTftSceneActivityMs: Long = 0L
+    private var lastIdleCheckCoord: GeoCoord? = null
+    private var lastIdleCheckHeading: Double = Double.NaN
+    private var lastIdleCheckSpeedKmh: Double = 0.0
 
     // Grupos en Tiempo Real (Móvil + Pantalla TFT)
     val groupManager = GroupManager(
@@ -1038,6 +1042,7 @@ class EnduController {
         _appDisplaySettings.value = updated
         EnduPalette.applyAccentArgb(updated.accentColorArgb)
         syncBikeConfigWithDisplaySettings(updated)
+        markTftSceneActive()
         persistSettings()
         refreshStaticPreview()
     }
@@ -1054,8 +1059,10 @@ class EnduController {
             showWaypointLabelsOnTft = defaults.showWaypointLabelsOnMap,
             gpxOffTrackThresholdMeters = defaults.gpxOffTrackThresholdMeters,
             trackStrokeScale = defaults.trackStrokeScale,
-            showTrackDirectionArrows = defaults.showTrackDirectionArrows
+            showTrackDirectionArrows = defaults.showTrackDirectionArrows,
+            tftHudLayout = TftHudLayoutConfig()
         )
+        markTftSceneActive()
         recomputeRideInfo(forceSunRefresh = true)
         persistSettings()
         refreshStaticPreview()
@@ -1987,10 +1994,17 @@ class EnduController {
             sign = { bikeCrypto.sign(it) }
         )
 
+        markTftSceneActive()
         val enc = PlatformH264Encoder(
             customBitrateKbps = { _bikeMapConfig.value.bitrateKbps },
             renderFrameRgba = { w, h -> renderTftFrame(w, h) },
             renderFrameBgraInts = { w, h -> renderTftFrameBgraInts(w, h) },
+            renderFrameToNativeCanvas = { nativeCanvas, w, h -> renderTftFrameToNativeCanvas(nativeCanvas, w, h) },
+            preferredEncoderMode = { _bikeMapConfig.value.androidVideoEncoderMode },
+            preferSurfaceInAuto = { _bikeMapConfig.value.preferSurfaceInAuto },
+            adaptiveIdleFpsEnabled = { _bikeMapConfig.value.adaptiveIdleFps },
+            isMotionOrSceneActive = { isTftMotionOrSceneActive() },
+            useExperimentalMainProfile = { _bikeMapConfig.value.experimentalMainProfile },
             onStats = { stats -> _encoderStats.value = stats },
             log = { logBike(it) }
         )
@@ -2453,28 +2467,184 @@ class EnduController {
         return rgba
     }
 
+    private fun renderTftFrameToNativeCanvas(nativeCanvas: Any, width: Int, height: Int): Boolean {
+        val snap = buildTftRouteHudSnapshot()
+        val bikeLayer = effectiveBikeLayer
+        val currentGroupMembers = groupManager.members.value
+        val activeGroupCount = if (groupManager.activeRoomCode.value != null) currentGroupMembers.size + 1 else 0
+        val activeNotif = if (_bikeMapConfig.value.showPhoneNotificationsOnTft) {
+            PhoneNotificationCenter.getActiveNotification()
+        } else {
+            null
+        }
+
+        val drew = bikeMapRenderer.renderToNativeCanvas(
+            nativeCanvas = nativeCanvas,
+            width = width,
+            height = height,
+            config = _bikeMapConfig.value,
+            rider = riderTelemetry.value,
+            layer = bikeLayer,
+            activeRoute = selectedRoute,
+            roadRouteCoordinates = snap.roadRouteCoordinates,
+            isNavigating = _isNavigating.value,
+            remainingKm = snap.remainingKm,
+            nextInstruction = snap.nextInstruction,
+            waypoints = snap.waypoints,
+            intermediateStops = snap.intermediateStops,
+            remainingMinutes = snap.remainingMinutes,
+            routeTypeLabel = snap.routeTypeLabel,
+            groupMembers = currentGroupMembers,
+            groupActiveCount = activeGroupCount,
+            activeNotification = activeNotif,
+            gpxOffTrackTarget = snap.gpxOffTrackTarget,
+            gpxOffTrackMeters = snap.gpxOffTrackMeters,
+            destinationPin = snap.destinationPin
+        )
+
+        if (drew && _isBikeSheetOpen.value && ++previewDecimator % 15 == 0) {
+            val preview = bikeMapRenderer.renderPreview(
+                width = 296,
+                height = 408,
+                config = _bikeMapConfig.value,
+                rider = riderTelemetry.value,
+                layer = bikeLayer,
+                activeRoute = selectedRoute,
+                roadRouteCoordinates = snap.roadRouteCoordinates,
+                isNavigating = _isNavigating.value,
+                remainingKm = snap.remainingKm,
+                nextInstruction = snap.nextInstruction,
+                waypoints = snap.waypoints,
+                intermediateStops = snap.intermediateStops,
+                remainingMinutes = snap.remainingMinutes,
+                routeTypeLabel = snap.routeTypeLabel,
+                groupMembers = currentGroupMembers,
+                groupActiveCount = activeGroupCount,
+                activeNotification = activeNotif,
+                gpxOffTrackTarget = snap.gpxOffTrackTarget,
+                gpxOffTrackMeters = snap.gpxOffTrackMeters,
+                destinationPin = snap.destinationPin
+            )
+            if (preview != null) {
+                previewSeqLock.withLock { ++previewRequestSeq }
+                _livePreviewBitmap.value = preview
+            }
+        }
+        return drew
+    }
+
+    private fun markTftSceneActive() {
+        lastTftSceneActivityMs = Clock.System.now().toEpochMilliseconds()
+    }
+
+    private fun isTftMotionOrSceneActive(): Boolean {
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val telemetry = riderTelemetry.value
+        if (telemetry.speedKmh >= 2.0) {
+            lastTftSceneActivityMs = nowMs
+            lastIdleCheckSpeedKmh = telemetry.speedKmh
+            return true
+        }
+        if (kotlin.math.abs(telemetry.speedKmh - lastIdleCheckSpeedKmh) >= 1.0) {
+            lastIdleCheckSpeedKmh = telemetry.speedKmh
+            lastTftSceneActivityMs = nowMs
+            return true
+        }
+        val coord = telemetry.coordinate
+        val prevCoord = lastIdleCheckCoord
+        if (coord != null && (prevCoord == null ||
+                kotlin.math.abs(coord.latitude - prevCoord.latitude) > 0.00002 ||
+                kotlin.math.abs(coord.longitude - prevCoord.longitude) > 0.00002)
+        ) {
+            lastIdleCheckCoord = coord
+            lastTftSceneActivityMs = nowMs
+            return true
+        }
+        if (telemetry.hasValidHeading) {
+            val prevHead = lastIdleCheckHeading
+            if (prevHead.isNaN()) {
+                lastIdleCheckHeading = telemetry.headingDegrees
+            } else {
+                val rawDiff = kotlin.math.abs(telemetry.headingDegrees - prevHead) % 360.0
+                val angDiff = if (rawDiff > 180.0) 360.0 - rawDiff else rawDiff
+                if (angDiff >= 3.0) {
+                    lastIdleCheckHeading = telemetry.headingDegrees
+                    lastTftSceneActivityMs = nowMs
+                    return true
+                }
+            }
+        }
+        if (_bikeMapConfig.value.showPhoneNotificationsOnTft && PhoneNotificationCenter.getActiveNotification() != null) {
+            return true
+        }
+        if (groupManager.activeRoomCode.value != null && groupManager.members.value.any { it.status.isAlert }) {
+            return true
+        }
+        return (nowMs - lastTftSceneActivityMs) < 3_000L
+    }
+
     fun setBikeZoom(zoom: Int) {
         _bikeMapConfig.value = _bikeMapConfig.value.copy(
             zoom = zoom.coerceIn(8, 18),
             autoZoomBySpeed = false
         )
+        markTftSceneActive()
         persistSettings()
         refreshStaticPreview()
     }
 
     fun setBikeHudFontScale(scale: Float) {
-        val clamped = scale.coerceIn(1.0f, 1.4f)
+        val clamped = scale.coerceIn(0.85f, 1.4f)
+        markTftSceneActive()
         updateAppDisplaySettings { it.copy(tftHudFontScale = clamped) }
+    }
+
+    fun updateBikeTftHudLayout(transform: (TftHudLayoutConfig) -> TftHudLayoutConfig) {
+        val updated = transform(_bikeMapConfig.value.tftHudLayout.normalized()).normalized()
+        _bikeMapConfig.value = _bikeMapConfig.value.copy(tftHudLayout = updated)
+        markTftSceneActive()
+        persistSettings()
+        refreshStaticPreview()
+    }
+
+    fun setAndroidVideoEncoderMode(mode: AndroidVideoEncoderMode) {
+        if (_bikeMapConfig.value.androidVideoEncoderMode == mode) return
+        _bikeMapConfig.value = _bikeMapConfig.value.copy(androidVideoEncoderMode = mode)
+        markTftSceneActive()
+        persistSettings()
+    }
+
+    fun setPreferSurfaceInAuto(enabled: Boolean) {
+        if (_bikeMapConfig.value.preferSurfaceInAuto == enabled) return
+        _bikeMapConfig.value = _bikeMapConfig.value.copy(preferSurfaceInAuto = enabled)
+        markTftSceneActive()
+        persistSettings()
+    }
+
+    fun setAdaptiveIdleFps(enabled: Boolean) {
+        if (_bikeMapConfig.value.adaptiveIdleFps == enabled) return
+        _bikeMapConfig.value = _bikeMapConfig.value.copy(adaptiveIdleFps = enabled)
+        markTftSceneActive()
+        persistSettings()
+    }
+
+    fun setExperimentalMainProfile(enabled: Boolean) {
+        if (_bikeMapConfig.value.experimentalMainProfile == enabled) return
+        _bikeMapConfig.value = _bikeMapConfig.value.copy(experimentalMainProfile = enabled)
+        markTftSceneActive()
+        persistSettings()
     }
 
     fun setBikeOrientation(orientation: String) {
         _bikeMapConfig.value = _bikeMapConfig.value.copy(orientation = orientation)
+        markTftSceneActive()
         persistSettings()
         refreshStaticPreview()
     }
 
     fun setBikeTileMagnification(magnification: Double) {
         _bikeMapConfig.value = _bikeMapConfig.value.copy(tileMagnification = magnification)
+        markTftSceneActive()
         persistSettings()
         refreshStaticPreview()
     }

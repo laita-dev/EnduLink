@@ -157,6 +157,8 @@ fun App() {
     var showSaveRecordingDialog by remember { mutableStateOf(false) }
     var pendingRecordingStats by remember { mutableStateOf(Triple(0.0, 0.0, 0L)) }
     var showSettingsScreen by remember { mutableStateOf(false) }
+    var settingsInitialTab by remember { mutableStateOf(SettingsTab.DISPLAY) }
+    var returnToBikeSheetOnSettingsClose by remember { mutableStateOf(false) }
     var hasUpdateAvailable by remember { mutableStateOf(false) }
     var showAutoUpdateDialog by remember { mutableStateOf(false) }
     var updatePromptDismissed by remember { mutableStateOf(false) }
@@ -245,7 +247,13 @@ fun App() {
                 whatsNewDismissedInSession = true
                 controller.markWhatsNewSeen(CURRENT_WHATS_NEW_VERSION)
             }
-            showSettingsScreen -> showSettingsScreen = false
+            showSettingsScreen -> {
+                showSettingsScreen = false
+                if (returnToBikeSheetOnSettingsClose) {
+                    returnToBikeSheetOnSettingsClose = false
+                    showBikeSheet = true
+                }
+            }
             showLayersPanel -> showLayersPanel = false
             showSearchSheet -> {
                 isSearchingForStop = false
@@ -441,7 +449,11 @@ fun App() {
                     },
                     onOpenLayers = { showLayersPanel = !showLayersPanel },
                     onOpenOffline = { showOfflineSheet = true },
-                    onOpenSettings = { showSettingsScreen = true },
+                    onOpenSettings = {
+                        settingsInitialTab = SettingsTab.DISPLAY
+                        returnToBikeSheetOnSettingsClose = false
+                        showSettingsScreen = true
+                    },
                     onOpenRoutes = { showRoutesSheet = true },
                     onOpenBikeSheet = { showBikeSheet = true },
                     onOpenQuickMarker = { showQuickMarkerSheet = true },
@@ -896,6 +908,12 @@ fun App() {
                         onTriggerTestTftNotification = {
                             controller.triggerTestTftNotification()
                         },
+                        onOpenTftSettings = {
+                            settingsInitialTab = SettingsTab.TFT
+                            returnToBikeSheetOnSettingsClose = true
+                            showBikeSheet = false
+                            showSettingsScreen = true
+                        },
                         onSetAllowLocalLanTesting = { controller.setAllowLocalLanTesting(it) },
                         onSaveQr = { controller.saveScannedQr(it) },
                         onClearQr = { controller.clearScannedQr() },
@@ -1293,6 +1311,9 @@ fun App() {
                     AppSettingsScreen(
                         settings = displaySettings,
                         rideSettings = rideSettings,
+                        bikeMapConfig = bikeMapConfig,
+                        liveTftPreviewBitmap = livePreviewBitmap,
+                        initialTab = settingsInitialTab,
                         showGpxOffTrackWarning = bikeMapConfig.showGpxOffTrackWarning,
                         downloadedPackagesCount = downloadedPackages.size,
                         pendingBugReportsCount = pendingBugReportsCount,
@@ -1300,21 +1321,35 @@ fun App() {
                         hasUpdateAvailable = hasUpdateAvailable,
                         onUpdateSettings = { transform -> controller.updateAppDisplaySettings(transform) },
                         onUpdateRideSettings = { transform -> controller.updateRideSettings(transform) },
+                        onUpdateBikeTftHudLayout = { transform -> controller.updateBikeTftHudLayout(transform) },
+                        onSetAndroidVideoEncoderMode = { mode -> controller.setAndroidVideoEncoderMode(mode) },
+                        onSetPreferSurfaceInAuto = { enabled -> controller.setPreferSurfaceInAuto(enabled) },
+                        onSetAdaptiveIdleFps = { enabled -> controller.setAdaptiveIdleFps(enabled) },
+                        onSetExperimentalMainProfile = { enabled -> controller.setExperimentalMainProfile(enabled) },
+                        onRefreshTftPreview = { controller.refreshStaticPreview() },
                         onSetGpxOffTrackWarning = { enabled -> controller.setGpxOffTrackWarningEnabled(enabled) },
                         onResetSettings = {
                             controller.resetAppDisplaySettings()
                             showPlatformToast("Ajustes restablecidos por defecto")
                         },
                         onOpenOfflineMaps = {
+                            returnToBikeSheetOnSettingsClose = false
                             showSettingsScreen = false
                             showOfflineSheet = true
                         },
                         onOpenBugReport = {
+                            returnToBikeSheetOnSettingsClose = false
                             showSettingsScreen = false
                             controller.openBugReportSheet()
                         },
                         onUpdateAvailabilityChanged = { available -> hasUpdateAvailable = available },
-                        onClose = { showSettingsScreen = false },
+                        onClose = {
+                            showSettingsScreen = false
+                            if (returnToBikeSheetOnSettingsClose) {
+                                returnToBikeSheetOnSettingsClose = false
+                                showBikeSheet = true
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .zIndex(40f)

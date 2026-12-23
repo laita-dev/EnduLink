@@ -73,6 +73,7 @@ fun BikeConnectionSheet(
     onSetBikePhoneNotificationsConfig: (enabled: Boolean, durationSeconds: Int) -> Unit = { _, _ -> },
     onSetGpxOffTrackWarning: (Boolean) -> Unit = {},
     onTriggerTestTftNotification: () -> Unit = {},
+    onOpenTftSettings: () -> Unit = {},
     onSetAllowLocalLanTesting: (Boolean) -> Unit,
     onSaveQr: (String) -> Boolean,
     onClearQr: () -> Unit = {},
@@ -677,6 +678,47 @@ fun BikeConnectionSheet(
                                     }
                                 }
                             }
+                        }
+
+                        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.4f))
+
+                        // Acceso directo a la pestaña Ajustes → TFT (datos visibles, posición, tamaño y vídeo)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(EnduPalette.SurfaceHigh)
+                                .border(1.dp, EnduPalette.Outline.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                .clickable { onOpenTftSettings() }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Personalizar datos y vídeo TFT",
+                                    color = EnduPalette.TextPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Elige qué datos mostrar, su posición, tamaño y opciones H.264",
+                                    color = EnduPalette.TextMuted,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Ajustes →",
+                                color = EnduPalette.Accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
                         }
 
                         HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.4f))

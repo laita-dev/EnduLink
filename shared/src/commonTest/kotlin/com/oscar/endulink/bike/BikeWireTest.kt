@@ -231,5 +231,121 @@ class BikeWireTest {
         assertFalse(explicitFalse.allowLocalLanTesting)
         assertTrue(explicitFalse.lanTestingDefaultApplied)
     }
+
+    @Test
+    fun testRieju2027GatewaySubnetRecognizedWithoutSsid() {
+        val snap = WifiSnapshot(
+            phoneIP = "192.168.13.20",
+            gatewayCandidateIP = "192.168.13.1",
+            ssid = "<unknown ssid>",
+            interfaceName = "wlan0"
+        )
+        assertTrue(snap.isLikelyBikeWifi())
+
+        val homeWifi = WifiSnapshot(
+            phoneIP = "192.168.1.40",
+            gatewayCandidateIP = "192.168.1.1",
+            ssid = "MiRouterCasa",
+            interfaceName = "wlan0"
+        )
+        assertFalse(homeWifi.isLikelyBikeWifi())
+    }
+
+    @Test
+    fun testTftHudLayoutSwapNormalizationAndPresets() {
+        val standard = TftHudLayoutConfig.fromPreset(TftHudPreset.STANDARD)
+        assertEquals(TftHudSlot.BOTTOM_LEFT, standard.speedSlot)
+        assertEquals(TftHudSlot.TOP_LEFT, standard.navSummarySlot)
+        assertTrue(standard.matchesPreset(TftHudPreset.STANDARD))
+
+        // Al mover Velocidad a TOP_LEFT, Progreso de ruta se intercambia automáticamente a BOTTOM_LEFT
+        val swapped = standard.assignSlot(TftHudBlock.SPEED, TftHudSlot.TOP_LEFT)
+        assertEquals(TftHudSlot.TOP_LEFT, swapped.speedSlot)
+        assertEquals(TftHudSlot.BOTTOM_LEFT, swapped.navSummarySlot)
+        assertEquals(4, setOf(swapped.speedSlot, swapped.altitudeSlot, swapped.statusSlot, swapped.navSummarySlot).size)
+
+        // JSON corrupto con todos los bloques en la misma esquina se normaliza a 4 esquinas únicas
+        val corrupted = TftHudLayoutConfig(
+            speedSlot = TftHudSlot.TOP_LEFT,
+            altitudeSlot = TftHudSlot.TOP_LEFT,
+            statusSlot = TftHudSlot.TOP_LEFT,
+            navSummarySlot = TftHudSlot.TOP_LEFT
+        ).normalized()
+        assertEquals(4, setOf(corrupted.speedSlot, corrupted.altitudeSlot, corrupted.statusSlot, corrupted.navSummarySlot).size)
+
+        val inverted = TftHudLayoutConfig.fromPreset(TftHudPreset.INVERTED)
+        assertEquals(TftTurnCardPosition.TOP, inverted.turnCardPosition)
+        assertEquals(TftHudSlot.TOP_LEFT, inverted.speedSlot)
+
+        val minimal = TftHudLayoutConfig.fromPreset(TftHudPreset.MINIMAL)
+        assertFalse(minimal.showAltitude)
+        assertFalse(minimal.showBattery)
+        assertTrue(minimal.showSpeed)
+        assertTrue(minimal.showClock)
+    }
+
+    @Test
+    fun testTftHudLayoutSolverAvoidsOverlapAndExpandsWhenCornersHidden() {
+        fun overlaps(a: TftHudRect, b: TftHudRect): Boolean =
+            a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+
+        // Comprobar los 3 presets sin solapamientos en 592x816
+        for (preset in TftHudPreset.entries) {
+            val cfg = TftHudLayoutConfig.fromPreset(preset)
+            val solved = TftHudLayoutSolver.solve(
+                vw = 592f,
+                vh = 816f,
+                rawLayout = cfg,
+                speedVisible = cfg.showSpeed,
+                speedW = 140f,
+                speedH = 68f,
+                altitudeVisible = cfg.showAltitude,
+                altitudeW = 146f,
+                altitudeH = 58f,
+                clockVisible = cfg.showClock,
+                clockW = 68f,
+                batteryVisible = cfg.showBattery,
+                batteryW = 98f,
+                statusH = 38f,
+                navVisible = cfg.showNavSummary,
+                navDesiredW = 240f,
+                navH = 58f,
+                groupBadgeVisible = true
+            )
+            val corners = listOfNotNull(solved.speedRect, solved.altitudeRect, solved.statusGroupRect, solved.navSummaryRect)
+            for (i in corners.indices) {
+                for (j in i + 1 until corners.size) {
+                    assertFalse(overlaps(corners[i], corners[j]), "Solapamiento en preset $preset entre $i y $j")
+                }
+            }
+            val turnRect = solved.resolveCenterCardRect(cardHeight = 50f, minInlineWidth = 135f)
+            assertNotNull(turnRect, "La tarjeta central debe caber en preset $preset")
+        }
+
+        // Al ocultar Altitud en Estándar, la franja inferior central se extiende hasta el borde derecho
+        val noAlt = TftHudLayoutConfig(showAltitude = false)
+        val solvedNoAlt = TftHudLayoutSolver.solve(
+            vw = 592f,
+            vh = 816f,
+            rawLayout = noAlt,
+            speedVisible = true,
+            speedW = 140f,
+            speedH = 68f,
+            altitudeVisible = false,
+            altitudeW = 146f,
+            altitudeH = 58f,
+            clockVisible = true,
+            clockW = 68f,
+            batteryVisible = true,
+            batteryW = 98f,
+            statusH = 38f,
+            navVisible = true,
+            navDesiredW = 220f,
+            navH = 44f,
+            groupBadgeVisible = false
+        )
+        assertEquals(592f - TftHudLayoutSolver.MARGIN_X, solvedNoAlt.bottomCenterRight)
+        assertTrue(solvedNoAlt.bottomCenterRight - solvedNoAlt.bottomCenterLeft > 400f)
+    }
 }
 

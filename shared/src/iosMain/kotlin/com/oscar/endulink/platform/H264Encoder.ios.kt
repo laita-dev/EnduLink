@@ -1,5 +1,6 @@
 package com.oscar.endulink.platform
 
+import com.oscar.endulink.bike.AndroidVideoEncoderMode
 import com.oscar.endulink.bike.BikePicture
 import com.oscar.endulink.bike.PictureRequest
 import kotlin.concurrent.Volatile
@@ -17,7 +18,7 @@ import kotlinx.datetime.Clock
  * para máxima velocidad y compatibilidad 100% garantizada con Swift.
  */
 interface IosH264HardwareBridge {
-    fun startSession(width: Int, height: Int, fps: Int, bitrateBps: Int): Boolean
+    fun startSession(width: Int, height: Int, fps: Int, bitrateBps: Int, useMainProfile: Boolean): Boolean
     fun updateBitrate(bitrateBps: Int)
     fun encodeRgbaPtr(rgbaPtr: Long, width: Int, height: Int, ptsMs: Long, forceKeyFrame: Boolean): String?
     fun encodeBgraInto(
@@ -43,6 +44,15 @@ actual class PlatformH264Encoder actual constructor(
     private val customBitrateKbps: () -> Int,
     private val renderFrameRgba: (width: Int, height: Int) -> ByteArray?,
     private val renderFrameBgraInts: ((width: Int, height: Int) -> IntArray?)?,
+    @Suppress("unused")
+    private val renderFrameToNativeCanvas: ((nativeCanvas: Any, width: Int, height: Int) -> Boolean)?,
+    @Suppress("unused")
+    private val preferredEncoderMode: () -> AndroidVideoEncoderMode,
+    @Suppress("unused")
+    private val preferSurfaceInAuto: () -> Boolean,
+    private val adaptiveIdleFpsEnabled: () -> Boolean,
+    private val isMotionOrSceneActive: () -> Boolean,
+    private val useExperimentalMainProfile: () -> Boolean,
     private val onStats: ((EncoderStats) -> Unit)?,
     private val log: (String) -> Unit
 ) : BikePicture {
@@ -76,6 +86,9 @@ actual class PlatformH264Encoder actual constructor(
         private const val MAX_BACKLOG = 2
         private const val STALE_FRAME_TIMEOUT_MS = 450L
         private const val MIN_FORCED_KEY_INTERVAL_MS = 1000L
+        private const val KEYFRAME_INTERVAL_MS = 4000L
+        private const val IDLE_FRAME_INTERVAL_MS = 333L
+        private const val IDLE_WAKE_SLICE_MS = 25L
     }
 
     actual override fun start(request: PictureRequest): Boolean {
@@ -83,6 +96,8 @@ actual class PlatformH264Encoder actual constructor(
         val width = request.encodedWidth
         val height = request.encodedHeight
         val fps = if (request.fps in 5..30) request.fps else 15
+        val allowAdaptiveIdle = request.fps <= 0
+        val useMain = useExperimentalMainProfile()
         val customBit = customBitrateKbps()
         val bitrate = bitrateController.reset(request, customBit)
         appliedBitrateBps = bitrate
@@ -97,7 +112,7 @@ actual class PlatformH264Encoder actual constructor(
             return false
         }
 
-        val ok = hwBridge.startSession(width, height, fps, bitrate)
+        val ok = hwBridge.startSession(width, height, fps, bitrate, useMain)
         if (!ok) {
             log("Fallo al iniciar VideoToolbox H.264 en iOS (${width}x${height})")
             return false
@@ -111,9 +126,11 @@ actual class PlatformH264Encoder actual constructor(
         queueLock.withLock { chunkQueue.clear() }
 
         encoderJob = CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-            runEncodingLoop(hwBridge, width, height, fps)
+            runEncodingLoop(hwBridge, width, height, fps, allowAdaptiveIdle)
         }
-        log("VideoToolbox H.264 iniciado en iOS: ${width}x${height} a $fps FPS, ${bitrate / 1000} kbps")
+        val profileLabel = if (useMain) "Main" else "Baseline"
+        val idleLabel = if (allowAdaptiveIdle && adaptiveIdleFpsEnabled()) "on" else "off"
+        log("VideoToolbox H.264 iniciado en iOS: ${width}x${height} a $fps FPS, ${bitrate / 1000} kbps · perfil=$profileLabel · I-frame=4s · idleFPS=$idleLabel")
         return true
     }
 
@@ -183,11 +200,15 @@ actual class PlatformH264Encoder actual constructor(
         hwBridge: IosH264HardwareBridge,
         width: Int,
         height: Int,
-        fps: Int
+        fps: Int,
+        allowAdaptiveIdle: Boolean
     ) {
-        val frameIntervalMs = (1000L / fps.coerceAtLeast(5)).coerceAtLeast(16L)
+        val activeFrameIntervalMs = (1000L / fps.coerceAtLeast(5)).coerceAtLeast(16L)
         var frameIndex = 0L
         var windowStartMs = Clock.System.now().toEpochMilliseconds()
+        val streamStartMs = windowStartMs
+        var lastPtsMs = -1L
+        var lastPeriodicKeyMs = windowStartMs
         var nextTargetMs = windowStartMs
         var bytesEncodedWindow = 0L
         var framesEncodedWindow = 0
@@ -235,12 +256,16 @@ actual class PlatformH264Encoder actual constructor(
 
                 val bgraInts = renderFrameBgraInts?.invoke(width, height)
                 var chunk: ByteArray? = null
+                val rawPtsMs = (nowPre - streamStartMs).coerceAtLeast(0L)
+                val ptsMs = if (rawPtsMs > lastPtsMs) rawPtsMs else lastPtsMs + 1L
 
                 if (bgraInts != null && bgraInts.size >= width * height) {
-                    val ptsMs = frameIndex * 1000L / fps
-                    val wantKey = forceNextKeyFrame || waitingForWholeFrame || (frameIndex % (fps * 2L) == 0L)
+                    val wantKey = forceNextKeyFrame || waitingForWholeFrame || (nowPre - lastPeriodicKeyMs >= KEYFRAME_INTERVAL_MS)
                     forceNextKeyFrame = false
-                    if (wantKey) lastForcedKeyMs = nowPre
+                    if (wantKey) {
+                        lastForcedKeyMs = nowPre
+                        lastPeriodicKeyMs = nowPre
+                    }
 
                     val written = bgraInts.usePinned { pinnedBg ->
                         val bgraPtr = pinnedBg.addressOf(0).toLong()
@@ -267,14 +292,17 @@ actual class PlatformH264Encoder actual constructor(
                         }
                         forceNextKeyFrame = true
                     }
+                    lastPtsMs = ptsMs
                     frameIndex++
                 } else {
                     val rgba = renderFrameRgba(width, height)
                     if (rgba != null && rgba.size >= width * height * 4) {
-                        val ptsMs = frameIndex * 1000L / fps
-                        val wantKey = forceNextKeyFrame || waitingForWholeFrame || (frameIndex % (fps * 2L) == 0L)
+                        val wantKey = forceNextKeyFrame || waitingForWholeFrame || (nowPre - lastPeriodicKeyMs >= KEYFRAME_INTERVAL_MS)
                         forceNextKeyFrame = false
-                        if (wantKey) lastForcedKeyMs = nowPre
+                        if (wantKey) {
+                            lastForcedKeyMs = nowPre
+                            lastPeriodicKeyMs = nowPre
+                        }
 
                         val encodedB64 = rgba.usePinned { pinned ->
                             val ptrAddr = pinned.addressOf(0).toLong()
@@ -283,6 +311,7 @@ actual class PlatformH264Encoder actual constructor(
                         if (!encodedB64.isNullOrEmpty()) {
                             chunk = decodeBase64Fast(encodedB64)
                         }
+                        lastPtsMs = ptsMs
                         frameIndex++
                     }
                 }
@@ -323,13 +352,31 @@ actual class PlatformH264Encoder actual constructor(
                 framesEncodedWindow = 0
             }
 
-            nextTargetMs += frameIntervalMs
-            if (now > nextTargetMs + frameIntervalMs) {
-                nextTargetMs = now + frameIntervalMs
+            val isIdleNow = allowAdaptiveIdle &&
+                frameIndex >= 10L &&
+                adaptiveIdleFpsEnabled() &&
+                !isMotionOrSceneActive()
+            val targetIntervalMs = if (isIdleNow) IDLE_FRAME_INTERVAL_MS else activeFrameIntervalMs
+
+            nextTargetMs += targetIntervalMs
+            if (now > nextTargetMs + activeFrameIntervalMs) {
+                nextTargetMs = now + targetIntervalMs
             }
-            val sleepTime = nextTargetMs - now
-            if (sleepTime > 0) {
-                delay(sleepTime)
+            if (isIdleNow) {
+                while (isRunning && currentCoroutineContext().isActive) {
+                    val rem = nextTargetMs - Clock.System.now().toEpochMilliseconds()
+                    if (rem <= 0L) break
+                    if (!adaptiveIdleFpsEnabled() || isMotionOrSceneActive()) {
+                        nextTargetMs = Clock.System.now().toEpochMilliseconds()
+                        break
+                    }
+                    delay(minOf(rem, IDLE_WAKE_SLICE_MS))
+                }
+            } else {
+                val sleepTime = nextTargetMs - now
+                if (sleepTime > 0) {
+                    delay(sleepTime)
+                }
             }
         }
     }

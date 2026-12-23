@@ -240,7 +240,7 @@ data class AppDisplaySettings(
 ) {
     fun normalized(): AppDisplaySettings = copy(
         hudFontScale = hudFontScale.coerceIn(0.9f, 1.8f),
-        tftHudFontScale = tftHudFontScale.coerceIn(1.0f, 1.4f),
+        tftHudFontScale = tftHudFontScale.coerceIn(0.85f, 1.4f),
         trackStrokeScale = trackStrokeScale.coerceIn(0.75f, 1.5f),
         gpxOffTrackThresholdMeters = gpxOffTrackThresholdMeters.coerceIn(20, 200),
         hudLayout = hudLayout.normalized(),
@@ -279,6 +279,10 @@ object SettingsStore {
         val normalizedDisplay = parsed.appDisplaySettings.normalized()
         val normalizedRide = parsed.rideSettings.normalized()
         val withNormalized = parsed.copy(
+            bikeMapConfig = parsed.bikeMapConfig.copy(
+                tftHudFontScale = parsed.bikeMapConfig.tftHudFontScale.coerceIn(0.85f, 1.4f),
+                tftHudLayout = parsed.bikeMapConfig.tftHudLayout.normalized()
+            ),
             appDisplaySettings = normalizedDisplay,
             rideSettings = normalizedRide
         )

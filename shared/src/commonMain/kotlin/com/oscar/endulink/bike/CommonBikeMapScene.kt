@@ -563,7 +563,7 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         }
 
         // 4. Polilíneas de rutas y flechas de sentido (sin asignaciones por frame)
-        val ts = config.tftHudFontScale.coerceIn(1.0f, 1.4f)
+        val ts = config.tftHudFontScale.coerceIn(0.85f, 1.4f)
         val strokeScale = config.trackStrokeScale.coerceIn(0.75f, 1.5f)
         val showArrows = config.showTrackDirectionArrows
         routePaint.strokeWidth = 10f * scale * strokeScale
@@ -831,193 +831,266 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
         )
         canvas.restore()
 
-        val boxGrowth = 1f + (ts - 1f) * 0.55f
+        val boxGrowth = (1f + (ts - 1f) * 0.55f).coerceIn(0.85f, 1.30f)
+        val hudLayout = config.tftHudLayout.normalized()
+        val vw = w / scale
+        val vh = h / scale
+        val rCard = 12f * scale
+        val rBatt = 10f * scale
 
-        // 6. HUD Velocímetro (Esquina inferior izquierda)
+        // Medidas en espacio virtual (vw × vh) para resolver posiciones con paridad 1:1 con Android
         val spdStr = "${rider.speedKmh.toInt()}"
         val spdSize = 36f * scale * ts
         val spdUnitSize = 11.5f * scale * ts
         val spdWidth = TftVectorText.measureText(spdStr, spdSize)
         val unitWidth = TftVectorText.measureText("KM/H", spdUnitSize)
-        val speedLeft = 14f * scale
-        val speedBoxH = 68f * scale * boxGrowth
-        val speedBoxW = maxOf(138f * scale * (1f + (ts - 1f) * 0.42f), 14f * scale + spdWidth + 8f * scale + unitWidth + 14f * scale)
-        val speedTop = h - speedBoxH - 14f * scale
-        val speedRight = speedLeft + speedBoxW
-        val speedBottom = h - 14f * scale
-        val rCard = 12f * scale
-        canvas.drawRoundRect(speedLeft, speedTop, speedRight, speedBottom, rCard, rCard, hudCardPaint)
-        canvas.drawRoundRect(speedLeft, speedTop, speedRight, speedBottom, rCard, rCard, hudBorderPaint)
-
-        TftVectorText.drawText(
-            canvas = canvas,
-            text = spdStr,
-            x = speedLeft + 14f * scale,
-            y = speedBottom - 16f * scale * boxGrowth,
-            size = spdSize,
-            color = Color.White,
-            strokeW = 3.6f * scale * ts
-        )
-        TftVectorText.drawText(
-            canvas = canvas,
-            text = "KM/H",
-            x = speedLeft + 18f * scale + spdWidth,
-            y = speedBottom - 16f * scale * boxGrowth,
-            size = spdUnitSize,
-            color = accentColor,
-            strokeW = 1.8f * scale * ts
+        val speedBoxHVw = 68f * boxGrowth
+        val speedBoxWVw = maxOf(
+            138f * (1f + (ts - 1f) * 0.42f).coerceIn(0.85f, 1.25f),
+            14f + (spdWidth / scale) + 8f + (unitWidth / scale) + 14f
         )
 
-        // 7. HUD Altitud (Esquina inferior derecha, siempre visible aunque haya enlace o ruta)
         val altLblSize = 10.5f * scale * ts
         val altValSize = 15.5f * scale * ts
         val altValStr = "${rider.altitudeM.toInt()} M"
-        val infoWidth = maxOf(
-            146f * scale * (1f + (ts - 1f) * 0.35f),
-            24f * scale + maxOf(TftVectorText.measureText("ALTITUD", altLblSize), TftVectorText.measureText(altValStr, altValSize))
+        val altBoxWVw = maxOf(
+            146f * (1f + (ts - 1f) * 0.35f).coerceIn(0.85f, 1.22f),
+            24f + maxOf(
+                TftVectorText.measureText("ALTITUD", altLblSize) / scale,
+                TftVectorText.measureText(altValStr, altValSize) / scale
+            )
         )
-        val infoHeight = 58f * scale * boxGrowth
-        val infoLeft = w - infoWidth - 14f * scale
-        val infoTop = h - infoHeight - 14f * scale
-        val infoRight = w - 14f * scale
-        val infoBottom = h - 14f * scale
-        canvas.drawRoundRect(infoLeft, infoTop, infoRight, infoBottom, rCard, rCard, hudCardPaint)
-        canvas.drawRoundRect(infoLeft, infoTop, infoRight, infoBottom, rCard, rCard, hudBorderPaint)
+        val altBoxHVw = 58f * boxGrowth
 
-        TftVectorText.drawText(
-            canvas = canvas,
-            text = "ALTITUD",
-            x = infoLeft + 12f * scale,
-            y = infoTop + 20f * scale * boxGrowth,
-            size = altLblSize,
-            color = Color(139, 148, 158),
-            strokeW = 1.5f * scale * ts
-        )
-        TftVectorText.drawText(
-            canvas = canvas,
-            text = altValStr,
-            x = infoLeft + 12f * scale,
-            y = infoBottom - 12f * scale * boxGrowth,
-            size = altValSize,
-            color = Color.White,
-            strokeW = 2.1f * scale * ts
-        )
-
-        // 8. HUD Batería y Hora del móvil en tiempo real (Esquina superior derecha)
         val battStatus = getFreshBatteryStatus()
         val pct = if (battStatus.percentage >= 0) battStatus.percentage.coerceIn(0, 100) else 100
         val isCharging = battStatus.isCharging
-
         val clockTextSize = 13.5f * scale * ts
         val pctStr = "$pct%"
-        val pctTextW = TftVectorText.measureText(pctStr, clockTextSize)
-        val topPillH = 38f * scale * (1f + (ts - 1f) * 0.45f)
-        val battBoxWidth = maxOf(
-            (if (isCharging) 108f else 96f) * scale * (1f + (ts - 1f) * 0.28f),
-            (if (isCharging) 52f else 42f) * scale + pctTextW + 10f * scale
+        val pctTextWVw = TftVectorText.measureText(pctStr, clockTextSize) / scale
+        val topPillHVw = 38f * (1f + (ts - 1f) * 0.45f).coerceIn(0.85f, 1.25f)
+        val battBoxWVw = maxOf(
+            (if (isCharging) 108f else 96f) * (1f + (ts - 1f) * 0.28f).coerceIn(0.88f, 1.18f),
+            (if (isCharging) 52f else 42f) + pctTextWVw + 10f
         )
-        val battLeft = w - battBoxWidth - 14f * scale
-        val battTop = 12f * scale
-        val battRight = w - 14f * scale
-        val battBottom = battTop + topPillH
-        val rBatt = 10f * scale
-        canvas.drawRoundRect(battLeft, battTop, battRight, battBottom, rBatt, rBatt, hudCardPaint)
-        canvas.drawRoundRect(battLeft, battTop, battRight, battBottom, rBatt, rBatt, hudBorderPaint)
-
-        // Hora actual justo a la izquierda de la batería
         val clockStr = currentTftClockHm()
         val clockTextW = TftVectorText.measureText(clockStr, clockTextSize)
-        val clockBoxWidth = maxOf(66f * scale * (1f + (ts - 1f) * 0.35f), clockTextW + 16f * scale)
-        val clockRight = battLeft - 8f * scale
-        val clockLeft = clockRight - clockBoxWidth
-        canvas.drawRoundRect(clockLeft, battTop, clockRight, battBottom, rBatt, rBatt, hudCardPaint)
-        canvas.drawRoundRect(clockLeft, battTop, clockRight, battBottom, rBatt, rBatt, hudBorderPaint)
-        val pillMidY = (battTop + battBottom) * 0.5f
-        val pillBaselineY = pillMidY + clockTextSize * 0.38f
-        TftVectorText.drawText(
-            canvas = canvas,
-            text = clockStr,
-            x = clockLeft + ((clockBoxWidth - clockTextW) * 0.5f).coerceAtLeast(6f * scale),
-            y = pillBaselineY,
-            size = clockTextSize,
-            color = Color.White,
-            strokeW = 1.9f * scale * ts
+        val clockBoxWVw = maxOf(
+            66f * (1f + (ts - 1f) * 0.35f).coerceIn(0.86f, 1.22f),
+            (clockTextW / scale) + 16f
         )
 
-        val iconLeft = battLeft + 10f * scale
-        val iconTop = pillMidY - 7f * scale
-        val iconRight = iconLeft + 22f * scale
-        val iconBottom = iconTop + 14f * scale
-        batteryOutlinePaint.strokeWidth = 1.8f * scale
-        canvas.drawRoundRect(iconLeft, iconTop, iconRight, iconBottom, 3f * scale, 3f * scale, batteryOutlinePaint)
-        canvas.drawRoundRect(
-            iconRight + 1f * scale,
-            iconTop + 4f * scale,
-            iconRight + 3.5f * scale,
-            iconBottom - 4f * scale,
-            1f * scale,
-            1f * scale,
-            batteryOutlinePaint
-        )
-
-        val fillPad = 2.5f * scale
-        val maxFillW = (iconRight - iconLeft) - (fillPad * 2f)
-        val fillW = maxFillW * (pct / 100f)
-        if (fillW > 1f) {
-            batteryFillPaint.color = when {
-                isCharging -> Color(0, 212, 255)
-                pct <= 15 -> Color(255, 69, 58)
-                pct <= 30 -> Color(255, 159, 10)
-                else -> Color(48, 209, 88)
-            }
-            canvas.drawRoundRect(
-                iconLeft + fillPad,
-                iconTop + fillPad,
-                iconLeft + fillPad + fillW,
-                iconBottom - fillPad,
-                2f * scale,
-                2f * scale,
-                batteryFillPaint
-            )
-        }
-
-        val textX = if (isCharging) {
-            val bx = iconRight + 9f * scale
-            val by = (battTop + battBottom) * 0.5f
-            boltPath.reset()
-            boltPath.moveTo(bx + 4f * scale, by - 7f * scale)
-            boltPath.lineTo(bx - 1f * scale, by + 1f * scale)
-            boltPath.lineTo(bx + 3f * scale, by + 1f * scale)
-            boltPath.lineTo(bx - 3f * scale, by + 8f * scale)
-            boltPath.lineTo(bx + 1f * scale, by + 2f * scale)
-            boltPath.lineTo(bx - 3f * scale, by + 2f * scale)
-            boltPath.close()
-            canvas.drawPath(boltPath, batteryBoltPaint)
-            iconRight + 19f * scale
-        } else {
-            iconRight + 8f * scale
-        }
-        TftVectorText.drawText(
-            canvas = canvas,
-            text = pctStr,
-            x = textX,
-            y = pillBaselineY,
-            size = clockTextSize,
-            color = Color.White,
-            strokeW = 1.9f * scale * ts
-        )
-
-        // 9. HUD Resumen de Enlace / Ruta / GPX (Esquina superior izquierda)
         val hasRoadTiming = remainingKm != null && remainingKm > 0.0 && remainingMinutes != null
         val hasGpxRemaining = !hasRoadTiming && remainingKm != null && (remainingKm > 0.0 || routeTypeLabel == "TRACK")
-        val gpxProgress = if (hasGpxRemaining && rideInfo.settings.progressFormat == RouteProgressFormat.PROGRESS_BAR) {
+        val showNavCard = hudLayout.showNavSummary && (hasRoadTiming || hasGpxRemaining)
+        val gpxProgress = if (showNavCard && hasGpxRemaining && rideInfo.settings.progressFormat == RouteProgressFormat.PROGRESS_BAR) {
             rideInfo.progress
         } else {
             null
         }
-        val navHeight = (if (gpxProgress != null) 58f else 44f) * scale * boxGrowth
-        val navBottom = if (hasRoadTiming || hasGpxRemaining) battTop + navHeight else battTop
-        if (hasRoadTiming || hasGpxRemaining) {
+        val navHeightVw = (if (gpxProgress != null) 58f else 44f) * boxGrowth
+        val navDesiredWVw = if (!showNavCard) {
+            0f
+        } else if (gpxProgress != null) {
+            val doneStr = "${(gpxProgress.traveledKm * 10.0).roundToInt() / 10.0}"
+            val totStr = "${(gpxProgress.totalKm * 10.0).roundToInt() / 10.0}"
+            val remStr = "${(gpxProgress.remainingKm * 10.0).roundToInt() / 10.0}"
+            val navTopSize = 10f * scale * ts
+            val navMainSize = 13f * scale * ts
+            maxOf(
+                198f,
+                maxOf(
+                    TftVectorText.measureText("GPX ${gpxProgress.percent}% · $doneStr/$totStr KM", navTopSize) / scale,
+                    TftVectorText.measureText("RESTAN $remStr KM", navMainSize) / scale
+                ) + 24f
+            )
+        } else if (hasRoadTiming && remainingKm != null && remainingMinutes != null) {
+            val kind = routeTypeLabel ?: "RUTA"
+            val etaStr = formatTftEtaHm(remainingMinutes)
+            val kmStr = "${(remainingKm * 10.0).roundToInt() / 10.0} KM"
+            val durStr = formatTftDuration(remainingMinutes)
+            val navTopSize = 9.5f * scale * ts
+            val navMainSize = 12.5f * scale * ts
+            maxOf(
+                244f,
+                maxOf(
+                    TftVectorText.measureText("$kind - LLEGADA $etaStr", navTopSize) / scale,
+                    TftVectorText.measureText("$kmStr - $durStr", navMainSize) / scale
+                ) + 24f
+            )
+        } else {
+            val kmStr = "${((remainingKm ?: 0.0) * 10.0).roundToInt() / 10.0} KM"
+            val navTopSize = 9.5f * scale * ts
+            val navMainSize = 12.5f * scale * ts
+            maxOf(
+                156f,
+                maxOf(
+                    TftVectorText.measureText("GPX - RESTAN", navTopSize) / scale,
+                    TftVectorText.measureText(kmStr, navMainSize) / scale
+                ) + 24f
+            )
+        }
+
+        val showGrpBadge = groupActiveCount > 0 && config.showGroupHudBadgeOnTft
+        val solved = TftHudLayoutSolver.solve(
+            vw = vw,
+            vh = vh,
+            rawLayout = hudLayout,
+            speedVisible = hudLayout.showSpeed,
+            speedW = speedBoxWVw,
+            speedH = speedBoxHVw,
+            altitudeVisible = hudLayout.showAltitude,
+            altitudeW = altBoxWVw,
+            altitudeH = altBoxHVw,
+            clockVisible = hudLayout.showClock,
+            clockW = clockBoxWVw,
+            batteryVisible = hudLayout.showBattery,
+            batteryW = battBoxWVw,
+            statusH = topPillHVw,
+            navVisible = showNavCard,
+            navDesiredW = navDesiredWVw,
+            navH = navHeightVw,
+            groupBadgeVisible = showGrpBadge
+        )
+
+        // 6. HUD Velocímetro (esquina configurable)
+        solved.speedRect?.scaled(scale)?.let { sr ->
+            canvas.drawRoundRect(sr.left, sr.top, sr.right, sr.bottom, rCard, rCard, hudCardPaint)
+            canvas.drawRoundRect(sr.left, sr.top, sr.right, sr.bottom, rCard, rCard, hudBorderPaint)
+            TftVectorText.drawText(
+                canvas = canvas,
+                text = spdStr,
+                x = sr.left + 14f * scale,
+                y = sr.bottom - 16f * scale * boxGrowth,
+                size = spdSize,
+                color = Color.White,
+                strokeW = 3.6f * scale * ts
+            )
+            TftVectorText.drawText(
+                canvas = canvas,
+                text = "KM/H",
+                x = sr.left + 18f * scale + spdWidth,
+                y = sr.bottom - 16f * scale * boxGrowth,
+                size = spdUnitSize,
+                color = accentColor,
+                strokeW = 1.8f * scale * ts
+            )
+        }
+
+        // 7. HUD Altitud (esquina configurable)
+        solved.altitudeRect?.scaled(scale)?.let { ar ->
+            canvas.drawRoundRect(ar.left, ar.top, ar.right, ar.bottom, rCard, rCard, hudCardPaint)
+            canvas.drawRoundRect(ar.left, ar.top, ar.right, ar.bottom, rCard, rCard, hudBorderPaint)
+            TftVectorText.drawText(
+                canvas = canvas,
+                text = "ALTITUD",
+                x = ar.left + 12f * scale,
+                y = ar.top + 20f * scale * boxGrowth,
+                size = altLblSize,
+                color = Color(139, 148, 158),
+                strokeW = 1.5f * scale * ts
+            )
+            TftVectorText.drawText(
+                canvas = canvas,
+                text = altValStr,
+                x = ar.left + 12f * scale,
+                y = ar.bottom - 12f * scale * boxGrowth,
+                size = altValSize,
+                color = Color.White,
+                strokeW = 2.1f * scale * ts
+            )
+        }
+
+        // 8. HUD Hora y Batería del móvil en tiempo real (esquina configurable)
+        solved.clockRect?.scaled(scale)?.let { cr ->
+            canvas.drawRoundRect(cr.left, cr.top, cr.right, cr.bottom, rBatt, rBatt, hudCardPaint)
+            canvas.drawRoundRect(cr.left, cr.top, cr.right, cr.bottom, rBatt, rBatt, hudBorderPaint)
+            val pillBaselineY = cr.centerY + clockTextSize * 0.38f
+            TftVectorText.drawText(
+                canvas = canvas,
+                text = clockStr,
+                x = cr.left + ((cr.width - clockTextW) * 0.5f).coerceAtLeast(6f * scale),
+                y = pillBaselineY,
+                size = clockTextSize,
+                color = Color.White,
+                strokeW = 1.9f * scale * ts
+            )
+        }
+
+        solved.batteryRect?.scaled(scale)?.let { br ->
+            canvas.drawRoundRect(br.left, br.top, br.right, br.bottom, rBatt, rBatt, hudCardPaint)
+            canvas.drawRoundRect(br.left, br.top, br.right, br.bottom, rBatt, rBatt, hudBorderPaint)
+            val pillMidY = br.centerY
+            val pillBaselineY = pillMidY + clockTextSize * 0.38f
+
+            val iconLeft = br.left + 10f * scale
+            val iconTop = pillMidY - 7f * scale
+            val iconRight = iconLeft + 22f * scale
+            val iconBottom = iconTop + 14f * scale
+            batteryOutlinePaint.strokeWidth = 1.8f * scale
+            canvas.drawRoundRect(iconLeft, iconTop, iconRight, iconBottom, 3f * scale, 3f * scale, batteryOutlinePaint)
+            canvas.drawRoundRect(
+                iconRight + 1f * scale,
+                iconTop + 4f * scale,
+                iconRight + 3.5f * scale,
+                iconBottom - 4f * scale,
+                1f * scale,
+                1f * scale,
+                batteryOutlinePaint
+            )
+
+            val fillPad = 2.5f * scale
+            val maxFillW = (iconRight - iconLeft) - (fillPad * 2f)
+            val fillW = maxFillW * (pct / 100f)
+            if (fillW > 1f) {
+                batteryFillPaint.color = when {
+                    isCharging -> Color(0, 212, 255)
+                    pct <= 15 -> Color(255, 69, 58)
+                    pct <= 30 -> Color(255, 159, 10)
+                    else -> Color(48, 209, 88)
+                }
+                canvas.drawRoundRect(
+                    iconLeft + fillPad,
+                    iconTop + fillPad,
+                    iconLeft + fillPad + fillW,
+                    iconBottom - fillPad,
+                    2f * scale,
+                    2f * scale,
+                    batteryFillPaint
+                )
+            }
+
+            val textX = if (isCharging) {
+                val bx = iconRight + 9f * scale
+                val by = pillMidY
+                boltPath.reset()
+                boltPath.moveTo(bx + 4f * scale, by - 7f * scale)
+                boltPath.lineTo(bx - 1f * scale, by + 1f * scale)
+                boltPath.lineTo(bx + 3f * scale, by + 1f * scale)
+                boltPath.lineTo(bx - 3f * scale, by + 8f * scale)
+                boltPath.lineTo(bx + 1f * scale, by + 2f * scale)
+                boltPath.lineTo(bx - 3f * scale, by + 2f * scale)
+                boltPath.close()
+                canvas.drawPath(boltPath, batteryBoltPaint)
+                iconRight + 19f * scale
+            } else {
+                iconRight + 8f * scale
+            }
+            TftVectorText.drawText(
+                canvas = canvas,
+                text = pctStr,
+                x = textX,
+                y = pillBaselineY,
+                size = clockTextSize,
+                color = Color.White,
+                strokeW = 1.9f * scale * ts
+            )
+        }
+
+        // 9. HUD Resumen de Enlace / Ruta / GPX (esquina configurable)
+        solved.navSummaryRect?.scaled(scale)?.let { nr ->
+            canvas.drawRoundRect(nr.left, nr.top, nr.right, nr.bottom, rBatt, rBatt, hudCardPaint)
+            canvas.drawRoundRect(nr.left, nr.top, nr.right, nr.bottom, rBatt, rBatt, hudBorderPaint)
             if (gpxProgress != null) {
                 val doneStr = "${(gpxProgress.traveledKm * 10.0).roundToInt() / 10.0}"
                 val totStr = "${(gpxProgress.totalKm * 10.0).roundToInt() / 10.0}"
@@ -1028,31 +1101,14 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
 
                 val navTopSize = 10f * scale * ts
                 val navMainSize = 13f * scale * ts
-                val navLeft = 14f * scale
-                val maxNavRight = clockLeft - 10f * scale
-                val maxAvailW = (maxNavRight - navLeft).coerceAtLeast(120f * scale)
-                val topLbl = if (TftVectorText.measureText(fullTop, navTopSize) + 22f * scale <= maxAvailW) {
-                    fullTop
-                } else {
-                    shortTop
-                }
-                val desiredW = maxOf(
-                    198f * scale,
-                    maxOf(
-                        TftVectorText.measureText(topLbl, navTopSize),
-                        TftVectorText.measureText(mainVal, navMainSize)
-                    ) + 24f * scale
-                )
-                val navRight = minOf(maxNavRight, navLeft + desiredW)
-                canvas.drawRoundRect(navLeft, battTop, navRight, navBottom, rBatt, rBatt, hudCardPaint)
-                canvas.drawRoundRect(navLeft, battTop, navRight, navBottom, rBatt, rBatt, hudBorderPaint)
+                val topLbl = if (TftVectorText.measureText(fullTop, navTopSize) + 22f * scale <= nr.width) fullTop else shortTop
 
                 val progColor = if (gpxProgress.percent >= 90) Color(48, 209, 88) else accentColor
                 TftVectorText.drawText(
                     canvas = canvas,
                     text = topLbl,
-                    x = navLeft + 10f * scale,
-                    y = battTop + 16.5f * scale * boxGrowth,
+                    x = nr.left + 10f * scale,
+                    y = nr.top + 16.5f * scale * boxGrowth,
                     size = navTopSize,
                     color = progColor,
                     strokeW = 1.5f * scale * ts
@@ -1060,16 +1116,16 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
                 TftVectorText.drawText(
                     canvas = canvas,
                     text = mainVal,
-                    x = navLeft + 10f * scale,
-                    y = battTop + 37.5f * scale * boxGrowth,
+                    x = nr.left + 10f * scale,
+                    y = nr.top + 37.5f * scale * boxGrowth,
                     size = navMainSize,
                     color = Color.White,
                     strokeW = 1.9f * scale * ts
                 )
 
-                val barLeft = navLeft + 10f * scale
-                val barRight = navRight - 10f * scale
-                val barBottom = navBottom - 7f * scale * boxGrowth
+                val barLeft = nr.left + 10f * scale
+                val barRight = nr.right - 10f * scale
+                val barBottom = nr.bottom - 7f * scale * boxGrowth
                 val barTop = barBottom - 5.5f * scale * boxGrowth.coerceAtMost(1.15f)
                 val barR = 2.8f * scale
                 if (barRight > barLeft + 20f * scale) {
@@ -1100,33 +1156,25 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
                     val kmStr = "${((remainingKm ?: 0.0) * 10.0).roundToInt() / 10.0} KM"
                     "GPX - RESTAN" to kmStr
                 }
-
                 val navTopSize = 9.5f * scale * ts
                 val navMainSize = 12.5f * scale * ts
-                val navLeft = 14f * scale
-                val maxNavRight = clockLeft - 10f * scale
-                val desiredW = maxOf(
-                    (if (hasRoadTiming) 244f else 156f) * scale,
-                    maxOf(TftVectorText.measureText(topLbl, navTopSize), TftVectorText.measureText(mainVal, navMainSize)) + 24f * scale
-                )
-                val navRight = minOf(maxNavRight, navLeft + desiredW)
-                canvas.drawRoundRect(navLeft, battTop, navRight, navBottom, rBatt, rBatt, hudCardPaint)
-                canvas.drawRoundRect(navLeft, battTop, navRight, navBottom, rBatt, rBatt, hudBorderPaint)
-
+                val innerMax = (nr.width - 20f * scale).coerceAtLeast(60f * scale)
+                val safeTop = TftNotificationTextLayout.truncateToWidth(topLbl, innerMax) { TftVectorText.measureText(it, navTopSize) }
+                val safeMain = TftNotificationTextLayout.truncateToWidth(mainVal, innerMax) { TftVectorText.measureText(it, navMainSize) }
                 TftVectorText.drawText(
                     canvas = canvas,
-                    text = topLbl,
-                    x = navLeft + 10f * scale,
-                    y = battTop + 17f * scale * boxGrowth,
+                    text = safeTop,
+                    x = nr.left + 10f * scale,
+                    y = nr.top + 17f * scale * boxGrowth,
                     size = navTopSize,
                     color = accentColor,
                     strokeW = 1.4f * scale * ts
                 )
                 TftVectorText.drawText(
                     canvas = canvas,
-                    text = mainVal,
-                    x = navLeft + 10f * scale,
-                    y = navBottom - 10f * scale * boxGrowth,
+                    text = safeMain,
+                    x = nr.left + 10f * scale,
+                    y = nr.bottom - 10f * scale * boxGrowth,
                     size = navMainSize,
                     color = Color.White,
                     strokeW = 1.8f * scale * ts
@@ -1134,23 +1182,25 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
             }
         }
 
-        // 9b. Contador discreto de grupo en HUD (debajo de hora/batería)
-        val grpBoxWidth = 86f * scale
-        val grpLeft = w - grpBoxWidth - 14f * scale
-        val grpTop = battBottom + 6f * scale
-        val grpBottom = grpTop + 26f * scale
-        val showGrpBadge = groupActiveCount > 0 && config.showGroupHudBadgeOnTft
-        if (showGrpBadge) {
-            canvas.drawRoundRect(grpLeft, grpTop, w - 14f * scale, grpBottom, 8f * scale, 8f * scale, hudCardPaint)
-            canvas.drawRoundRect(grpLeft, grpTop, w - 14f * scale, grpBottom, 8f * scale, 8f * scale, hudBorderPaint)
+        // 9b. Contador discreto de grupo en HUD (debajo del bloque superior derecho)
+        val battTop = 12f * scale
+        val battBottom = solved.topRightBottom * scale
+        val navBottom = solved.topLeftBottom * scale
+        val grpRectPx = solved.groupBadgeRect?.scaled(scale)
+        val grpLeft = grpRectPx?.left ?: (w - 86f * scale - 14f * scale)
+        val grpTop = grpRectPx?.top ?: (battBottom + 6f * scale)
+        val grpBottom = grpRectPx?.bottom ?: (grpTop + 26f * scale)
+        if (showGrpBadge && grpRectPx != null) {
+            canvas.drawRoundRect(grpRectPx.left, grpRectPx.top, grpRectPx.right, grpRectPx.bottom, 8f * scale, 8f * scale, hudCardPaint)
+            canvas.drawRoundRect(grpRectPx.left, grpRectPx.top, grpRectPx.right, grpRectPx.bottom, 8f * scale, 8f * scale, hudBorderPaint)
             val hasAnyAlert = groupMembers.any { it.status.isAlert }
             groupFillPaint.color = if (hasAnyAlert) Color(255, 59, 48) else Color(48, 209, 88)
-            canvas.drawCircle(Offset(grpLeft + 12f * scale, (grpTop + grpBottom) * 0.5f), 4f * scale, groupFillPaint)
+            canvas.drawCircle(Offset(grpRectPx.left + 12f * scale, grpRectPx.centerY), 4f * scale, groupFillPaint)
             TftVectorText.drawText(
                 canvas = canvas,
                 text = "GRP $groupActiveCount",
-                x = grpLeft + 21f * scale,
-                y = grpBottom - 8f * scale,
+                x = grpRectPx.left + 21f * scale,
+                y = grpRectPx.bottom - 8f * scale,
                 size = 11.5f * scale,
                 color = Color.White,
                 strokeW = 1.7f * scale
@@ -1442,27 +1492,23 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
             }
         }
 
-        // 9e. Advertencia configurable de salida del track GPX activo o tarjeta de próximo giro (franja inferior central)
+        // 9e. Advertencia configurable de salida del track GPX activo o tarjeta de próximo giro (posición configurable)
         val gpxWarnThreshold = config.gpxOffTrackThresholdMeters.toDouble().coerceIn(20.0, 200.0)
         val showOffGpxBanner = config.showGpxOffTrackWarning &&
             gpxOffTrackMeters != null &&
             gpxOffTrackMeters >= gpxWarnThreshold
-        val activeTurnCue = if (!showOffGpxBanner && isNavigating && rideInfo.settings.showNextTurnCue) {
+        val activeTurnCue = if (!showOffGpxBanner && hudLayout.showNextTurn && isNavigating && rideInfo.settings.showNextTurnCue) {
             rideInfo.nextTurn
         } else {
             null
         }
-        val bottomCenterLeft = speedRight + 10f * scale
-        val bottomCenterRight = infoLeft - 10f * scale
         if (showOffGpxBanner && gpxOffTrackMeters != null) {
-            if (bottomCenterRight > bottomCenterLeft + 110f * scale) {
-                val warnH = 50f * scale * boxGrowth
-                val warnTop = h - warnH - 14f * scale
-                val warnBottom = h - 14f * scale
+            val warnRect = solved.resolveCenterCardRect(cardHeight = 50f * boxGrowth, minInlineWidth = 110f)?.scaled(scale)
+            if (warnRect != null) {
                 val warnR = 10f * scale
-                canvas.drawRoundRect(bottomCenterLeft, warnTop, bottomCenterRight, warnBottom, warnR, warnR, gpxReturnWarnBgPaint)
+                canvas.drawRoundRect(warnRect.left, warnRect.top, warnRect.right, warnRect.bottom, warnR, warnR, gpxReturnWarnBgPaint)
                 gpxReturnWarnStrokePaint.strokeWidth = 1.8f * scale
-                canvas.drawRoundRect(bottomCenterLeft, warnTop, bottomCenterRight, warnBottom, warnR, warnR, gpxReturnWarnStrokePaint)
+                canvas.drawRoundRect(warnRect.left, warnRect.top, warnRect.right, warnRect.bottom, warnR, warnR, gpxReturnWarnStrokePaint)
 
                 val distLabel = GroupTftLayout.formatCompactDistance(gpxOffTrackMeters)
                 val dirLabel = if (rider.coordinate != null && gpxOffTrackTarget != null) {
@@ -1479,13 +1525,13 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
                 val warnSubSize = 12f * scale * warnTs
                 val titleW = TftVectorText.measureText(titleStr, warnTitleSize)
                 val subW = TftVectorText.measureText(subStr, warnSubSize)
-                val warnCenterX = (bottomCenterLeft + bottomCenterRight) * 0.5f
+                val warnCenterX = warnRect.centerX
 
                 TftVectorText.drawText(
                     canvas = canvas,
                     text = titleStr,
                     x = warnCenterX - titleW * 0.5f,
-                    y = warnTop + 19f * scale * boxGrowth,
+                    y = warnRect.top + 19f * scale * boxGrowth,
                     size = warnTitleSize,
                     color = Color(255, 224, 90),
                     strokeW = 1.7f * scale * warnTs
@@ -1494,61 +1540,61 @@ class CommonBikeMapScene(private val tileStore: TileStore) {
                     canvas = canvas,
                     text = subStr,
                     x = warnCenterX - subW * 0.5f,
-                    y = warnBottom - 10f * scale * boxGrowth,
+                    y = warnRect.bottom - 10f * scale * boxGrowth,
                     size = warnSubSize,
                     color = Color.White,
                     strokeW = 1.85f * scale
                 )
             }
-        } else if (activeTurnCue != null && bottomCenterRight > bottomCenterLeft + 135f * scale) {
-            val turnH = 50f * scale * boxGrowth
-            val turnTop = h - turnH - 14f * scale
-            val turnBottom = h - 14f * scale
-            val turnR = 10f * scale
-            canvas.drawRoundRect(bottomCenterLeft, turnTop, bottomCenterRight, turnBottom, turnR, turnR, hudCardPaint)
-            canvas.drawRoundRect(bottomCenterLeft, turnTop, bottomCenterRight, turnBottom, turnR, turnR, hudBorderPaint)
+        } else if (activeTurnCue != null) {
+            val turnRect = solved.resolveCenterCardRect(cardHeight = 50f * boxGrowth, minInlineWidth = 135f)?.scaled(scale)
+            if (turnRect != null) {
+                val turnR = 10f * scale
+                canvas.drawRoundRect(turnRect.left, turnRect.top, turnRect.right, turnRect.bottom, turnR, turnR, hudCardPaint)
+                canvas.drawRoundRect(turnRect.left, turnRect.top, turnRect.right, turnRect.bottom, turnR, turnR, hudBorderPaint)
 
-            val iconCenterX = bottomCenterLeft + 22f * scale
-            val iconCenterY = (turnTop + turnBottom) * 0.5f
-            drawTftTurnIcon(
-                canvas = canvas,
-                direction = activeTurnCue.direction,
-                cx = iconCenterX,
-                cy = iconCenterY,
-                radius = 10f * scale * boxGrowth.coerceAtMost(1.15f),
-                color = accentColor,
-                strokeW = 2.4f * scale
-            )
+                val iconCenterX = turnRect.left + 22f * scale
+                val iconCenterY = turnRect.centerY
+                drawTftTurnIcon(
+                    canvas = canvas,
+                    direction = activeTurnCue.direction,
+                    cx = iconCenterX,
+                    cy = iconCenterY,
+                    radius = 10f * scale * boxGrowth.coerceAtMost(1.15f),
+                    color = accentColor,
+                    strokeW = 2.4f * scale
+                )
 
-            val turnTs = ts.coerceAtMost(1.22f)
-            val distText = activeTurnCue.formatDistanceLabel(uppercase = true)
-            val textX = bottomCenterLeft + 42f * scale
-            val maxTextW = (bottomCenterRight - 10f * scale - textX).coerceAtLeast(60f * scale)
-            val distSize = 11.5f * scale * turnTs
-            val labelSize = 11f * scale * turnTs
-            val labelText = TftNotificationTextLayout.truncateToWidth(
-                text = compactTftTurnInstruction(activeTurnCue.instruction),
-                maxWidth = maxTextW
-            ) { TftVectorText.measureText(it, labelSize) }
+                val turnTs = ts.coerceAtMost(1.22f)
+                val distText = activeTurnCue.formatDistanceLabel(uppercase = true)
+                val textX = turnRect.left + 42f * scale
+                val maxTextW = (turnRect.right - 10f * scale - textX).coerceAtLeast(60f * scale)
+                val distSize = 11.5f * scale * turnTs
+                val labelSize = 11f * scale * turnTs
+                val labelText = TftNotificationTextLayout.truncateToWidth(
+                    text = compactTftTurnInstruction(activeTurnCue.instruction),
+                    maxWidth = maxTextW
+                ) { TftVectorText.measureText(it, labelSize) }
 
-            TftVectorText.drawText(
-                canvas = canvas,
-                text = distText,
-                x = textX,
-                y = turnTop + 19f * scale * boxGrowth,
-                size = distSize,
-                color = accentColor,
-                strokeW = 1.75f * scale * turnTs
-            )
-            TftVectorText.drawText(
-                canvas = canvas,
-                text = labelText,
-                x = textX,
-                y = turnBottom - 10f * scale * boxGrowth,
-                size = labelSize,
-                color = Color.White,
-                strokeW = 1.75f * scale * turnTs
-            )
+                TftVectorText.drawText(
+                    canvas = canvas,
+                    text = distText,
+                    x = textX,
+                    y = turnRect.top + 19f * scale * boxGrowth,
+                    size = distSize,
+                    color = accentColor,
+                    strokeW = 1.75f * scale * turnTs
+                )
+                TftVectorText.drawText(
+                    canvas = canvas,
+                    text = labelText,
+                    x = textX,
+                    y = turnRect.bottom - 10f * scale * boxGrowth,
+                    size = labelSize,
+                    color = Color.White,
+                    strokeW = 1.75f * scale * turnTs
+                )
+            }
         }
 
         // 10. BlackEdges (4px arriba y abajo requeridos por Carbit EasyConn)

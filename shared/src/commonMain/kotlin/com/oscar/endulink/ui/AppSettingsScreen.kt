@@ -1,5 +1,6 @@
 package com.oscar.endulink.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,11 +16,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oscar.endulink.bike.AndroidVideoEncoderMode
+import com.oscar.endulink.bike.BikeMapConfig
+import com.oscar.endulink.bike.TftHudBlock
+import com.oscar.endulink.bike.TftHudLayoutConfig
+import com.oscar.endulink.bike.TftHudPreset
+import com.oscar.endulink.bike.TftHudSlot
+import com.oscar.endulink.bike.TftTurnCardPosition
 import com.oscar.endulink.platform.ENDULINK_PRIVACY_POLICY_URL
 import com.oscar.endulink.platform.PlatformAppUpdater
 import com.oscar.endulink.platform.getPlatformName
@@ -41,9 +51,10 @@ import com.oscar.endulink.trail.parseHexRgb
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class SettingsTab(val label: String) {
+enum class SettingsTab(val label: String) {
     DISPLAY("Pantalla"),
     ROUTE("Ruta"),
+    TFT("TFT"),
     HUD("Botones"),
     SYSTEM("Sistema")
 }
@@ -52,6 +63,9 @@ private enum class SettingsTab(val label: String) {
 fun AppSettingsScreen(
     settings: AppDisplaySettings,
     rideSettings: RideSettings = RideSettings(),
+    bikeMapConfig: BikeMapConfig = BikeMapConfig(),
+    liveTftPreviewBitmap: ImageBitmap? = null,
+    initialTab: SettingsTab = SettingsTab.DISPLAY,
     showGpxOffTrackWarning: Boolean,
     downloadedPackagesCount: Int,
     pendingBugReportsCount: Int = 0,
@@ -59,6 +73,12 @@ fun AppSettingsScreen(
     hasUpdateAvailable: Boolean = false,
     onUpdateSettings: ((AppDisplaySettings) -> AppDisplaySettings) -> Unit,
     onUpdateRideSettings: ((RideSettings) -> RideSettings) -> Unit = {},
+    onUpdateBikeTftHudLayout: ((TftHudLayoutConfig) -> TftHudLayoutConfig) -> Unit = {},
+    onSetAndroidVideoEncoderMode: (AndroidVideoEncoderMode) -> Unit = {},
+    onSetPreferSurfaceInAuto: (Boolean) -> Unit = {},
+    onSetAdaptiveIdleFps: (Boolean) -> Unit = {},
+    onSetExperimentalMainProfile: (Boolean) -> Unit = {},
+    onRefreshTftPreview: () -> Unit = {},
     onSetGpxOffTrackWarning: (Boolean) -> Unit,
     onResetSettings: () -> Unit,
     onOpenOfflineMaps: () -> Unit,
@@ -67,12 +87,15 @@ fun AppSettingsScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableStateOf(SettingsTab.DISPLAY) }
+    var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
     val scrollState = rememberScrollState()
     val isAndroid = remember { getPlatformName().startsWith("Android", ignoreCase = true) }
 
     LaunchedEffect(selectedTab) {
         scrollState.scrollTo(0)
+        if (selectedTab == SettingsTab.TFT) {
+            onRefreshTftPreview()
+        }
     }
 
     Surface(
@@ -247,6 +270,21 @@ fun AppSettingsScreen(
                                 showGpxOffTrackWarning = showGpxOffTrackWarning,
                                 onUpdateSettings = onUpdateSettings,
                                 onSetGpxOffTrackWarning = onSetGpxOffTrackWarning
+                            )
+                        }
+
+                        SettingsTab.TFT -> {
+                            TftDisplayAndVideoSettingsSection(
+                                settings = settings,
+                                bikeMapConfig = bikeMapConfig,
+                                livePreviewBitmap = liveTftPreviewBitmap,
+                                isAndroid = isAndroid,
+                                onUpdateSettings = onUpdateSettings,
+                                onUpdateBikeTftHudLayout = onUpdateBikeTftHudLayout,
+                                onSetAndroidVideoEncoderMode = onSetAndroidVideoEncoderMode,
+                                onSetPreferSurfaceInAuto = onSetPreferSurfaceInAuto,
+                                onSetAdaptiveIdleFps = onSetAdaptiveIdleFps,
+                                onSetExperimentalMainProfile = onSetExperimentalMainProfile
                             )
                         }
 
@@ -438,9 +476,10 @@ private fun DisplayAndLegibilitySection(
                 fontSize = 11.sp
             )
             val tftPresets = listOf(
-                "Normal 1.0x" to 1.0f,
-                "Grande 1.2x" to 1.2f,
-                "Extra 1.4x" to 1.4f
+                "Peq 0.85x" to 0.85f,
+                "Normal" to 1.0f,
+                "Grd 1.2x" to 1.2f,
+                "XL 1.4x" to 1.4f
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1789,5 +1828,318 @@ private fun RiderMarkerSettingsCard(
             onSelectIcon = onSelectIcon,
             onSelectColorArgb = onSelectColorArgb
         )
+    }
+}
+
+@Composable
+private fun TftDisplayAndVideoSettingsSection(
+    settings: AppDisplaySettings,
+    bikeMapConfig: BikeMapConfig,
+    livePreviewBitmap: ImageBitmap?,
+    isAndroid: Boolean,
+    onUpdateSettings: ((AppDisplaySettings) -> AppDisplaySettings) -> Unit,
+    onUpdateBikeTftHudLayout: ((TftHudLayoutConfig) -> TftHudLayoutConfig) -> Unit,
+    onSetAndroidVideoEncoderMode: (AndroidVideoEncoderMode) -> Unit,
+    onSetPreferSurfaceInAuto: (Boolean) -> Unit,
+    onSetAdaptiveIdleFps: (Boolean) -> Unit,
+    onSetExperimentalMainProfile: (Boolean) -> Unit
+) {
+    val hudLayout = bikeMapConfig.tftHudLayout.normalized()
+
+    // 1. Vista previa en vivo del cuadro TFT
+    SettingsSectionCard(title = "VISTA PREVIA EN VIVO TFT") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(126.dp)
+                    .height(174.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(16, 20, 26))
+                    .border(1.dp, EnduPalette.Outline.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+            ) {
+                if (livePreviewBitmap != null) {
+                    Image(
+                        bitmap = livePreviewBitmap,
+                        contentDescription = "Vista previa TFT",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(
+                        text = "Generando\nvista previa…",
+                        color = EnduPalette.TextMuted,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Distribución rápida",
+                    color = EnduPalette.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                TftHudPreset.entries.forEach { preset ->
+                    SettingsChoiceChip(
+                        label = preset.label,
+                        selected = hudLayout.matchesPreset(preset),
+                        onClick = { onUpdateBikeTftHudLayout { TftHudLayoutConfig.fromPreset(preset) } },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+
+    // 2. Tamaño, datos visibles y posición en las 4 esquinas
+    SettingsSectionCard(title = "DATOS Y POSICIÓN EN PANTALLA TFT") {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Tamaño de tarjetas y textos",
+                    color = EnduPalette.TextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "${(settings.tftHudFontScale * 100f).roundToInt()}%",
+                    color = EnduPalette.Accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            val sizePresets = listOf(
+                "Peq" to 0.85f,
+                "Normal" to 1.0f,
+                "Grande" to 1.2f,
+                "Extra" to 1.4f
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                sizePresets.forEach { (label, scale) ->
+                    SettingsChoiceChip(
+                        label = label,
+                        selected = abs(settings.tftHudFontScale - scale) < 0.05f,
+                        onClick = { onUpdateSettings { it.copy(tftHudFontScale = scale) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        Text(
+            text = "Al mover un dato a una esquina ocupada, se intercambia automáticamente para evitar solapamientos.",
+            color = EnduPalette.TextMuted,
+            fontSize = 11.sp
+        )
+
+        TftBlockPositionRow(
+            title = "Velocidad GPS",
+            subtitle = "Velocímetro en km/h",
+            checked = hudLayout.showSpeed,
+            selectedSlot = hudLayout.speedSlot,
+            onCheckedChange = { v -> onUpdateBikeTftHudLayout { it.copy(showSpeed = v) } },
+            onSelectSlot = { slot -> onUpdateBikeTftHudLayout { it.assignSlot(TftHudBlock.SPEED, slot) } }
+        )
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.35f))
+
+        TftBlockPositionRow(
+            title = "Altitud",
+            subtitle = "Altura actual en metros",
+            checked = hudLayout.showAltitude,
+            selectedSlot = hudLayout.altitudeSlot,
+            onCheckedChange = { v -> onUpdateBikeTftHudLayout { it.copy(showAltitude = v) } },
+            onSelectSlot = { slot -> onUpdateBikeTftHudLayout { it.assignSlot(TftHudBlock.ALTITUDE, slot) } }
+        )
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.35f))
+
+        TftBlockPositionRow(
+            title = "Progreso de ruta / GPX",
+            subtitle = "Distancia restante, llegada y barra GPX",
+            checked = hudLayout.showNavSummary,
+            selectedSlot = hudLayout.navSummarySlot,
+            onCheckedChange = { v -> onUpdateBikeTftHudLayout { it.copy(showNavSummary = v) } },
+            onSelectSlot = { slot -> onUpdateBikeTftHudLayout { it.assignSlot(TftHudBlock.NAV_SUMMARY, slot) } }
+        )
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.35f))
+
+        // Bloque Hora y Batería (comparten esquina para no fragmentar la pantalla)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSwitchRow(
+                title = "Hora del móvil",
+                subtitle = "Reloj actual en la pantalla TFT",
+                checked = hudLayout.showClock,
+                onCheckedChange = { v -> onUpdateBikeTftHudLayout { it.copy(showClock = v) } }
+            )
+            SettingsSwitchRow(
+                title = "Batería del móvil",
+                subtitle = "Nivel e indicador de carga",
+                checked = hudLayout.showBattery,
+                onCheckedChange = { v -> onUpdateBikeTftHudLayout { it.copy(showBattery = v) } }
+            )
+            if (hudLayout.showClock || hudLayout.showBattery) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TftHudSlot.entries.forEach { slot ->
+                        SettingsChoiceChip(
+                            label = slot.shortLabel,
+                            selected = hudLayout.statusSlot == slot,
+                            onClick = { onUpdateBikeTftHudLayout { it.assignSlot(TftHudBlock.STATUS, slot) } },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.35f))
+
+        // Próximo giro (franja central superior o inferior)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSwitchRow(
+                title = "Tarjeta de próximo giro",
+                subtitle = "Flecha de maniobra y distancia en navegación activa",
+                checked = hudLayout.showNextTurn,
+                onCheckedChange = { v -> onUpdateBikeTftHudLayout { it.copy(showNextTurn = v) } }
+            )
+            if (hudLayout.showNextTurn) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TftTurnCardPosition.entries.forEach { pos ->
+                        SettingsChoiceChip(
+                            label = pos.label,
+                            selected = hudLayout.turnCardPosition == pos,
+                            onClick = { onUpdateBikeTftHudLayout { it.copy(turnCardPosition = pos) } },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Rendimiento y motor de vídeo H.264
+    SettingsSectionCard(title = "RENDIMIENTO Y VÍDEO H.264") {
+        SettingsSwitchRow(
+            title = "FPS adaptativos en parado",
+            subtitle = "Reduce a ~3 FPS cuando la moto está parada (<2 km/h) y sube al instante a 15 FPS al moverse o aparecer avisos",
+            checked = bikeMapConfig.adaptiveIdleFps,
+            onCheckedChange = onSetAdaptiveIdleFps
+        )
+
+        if (isAndroid) {
+            HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Motor de codificación H.264",
+                    color = EnduPalette.TextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Auto selecciona la mejor ruta hardware con respaldo automático. Úsalo manualmente solo para diagnóstico o pruebas.",
+                    color = EnduPalette.TextMuted,
+                    fontSize = 11.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AndroidVideoEncoderMode.entries.forEach { mode ->
+                        SettingsChoiceChip(
+                            label = mode.shortLabel,
+                            selected = bikeMapConfig.androidVideoEncoderMode == mode,
+                            onClick = { onSetAndroidVideoEncoderMode(mode) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            if (bikeMapConfig.androidVideoEncoderMode == AndroidVideoEncoderMode.AUTO) {
+                HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.35f))
+                SettingsSwitchRow(
+                    title = "Priorizar Surface directo en Auto (pruebas)",
+                    subtitle = "Dibuja directamente sobre el Surface de MediaCodec sin copia RGBA→YUV y hace fallback a HW YUV si falla",
+                    checked = bikeMapConfig.preferSurfaceInAuto,
+                    onCheckedChange = onSetPreferSurfaceInAuto
+                )
+            }
+        }
+
+        HorizontalDivider(color = EnduPalette.Outline.copy(alpha = 0.45f))
+
+        SettingsSwitchRow(
+            title = "Perfil H.264 Main (experimental)",
+            subtitle = "Activa codificación CABAC (~15–20% más nitidez en textos). Desactívalo si tu cuadro TFT solo acepta Baseline.",
+            checked = bikeMapConfig.experimentalMainProfile,
+            onCheckedChange = onSetExperimentalMainProfile
+        )
+
+        Text(
+            text = "Si ya estás proyectando en la moto, detén y reanuda el envío para aplicar cambios de motor o perfil H.264.",
+            color = EnduPalette.TextMuted,
+            fontSize = 11.sp
+        )
+    }
+}
+
+@Composable
+private fun TftBlockPositionRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    selectedSlot: TftHudSlot,
+    onCheckedChange: (Boolean) -> Unit,
+    onSelectSlot: (TftHudSlot) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsSwitchRow(
+            title = title,
+            subtitle = subtitle,
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
+        if (checked) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TftHudSlot.entries.forEach { slot ->
+                    SettingsChoiceChip(
+                        label = slot.shortLabel,
+                        selected = selectedSlot == slot,
+                        onClick = { onSelectSlot(slot) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
     }
 }

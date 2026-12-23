@@ -199,9 +199,10 @@ final class VideoToolboxBridge: NSObject, IosH264HardwareBridge {
     private var cachedHeight: Int32 = 816
     private var cachedFps: Int32 = 15
     private var cachedBitrate: Int32 = 2_500_000
+    private var cachedUseMainProfile: Bool = false
     private var lastEncodedAnnexB: Data?
 
-    func startSession(width: Int32, height: Int32, fps: Int32, bitrateBps: Int32) -> Bool {
+    func startSession(width: Int32, height: Int32, fps: Int32, bitrateBps: Int32, useMainProfile: Bool) -> Bool {
         BackgroundKeepAlive.shared.start()
         lock.lock()
         defer { lock.unlock() }
@@ -209,6 +210,7 @@ final class VideoToolboxBridge: NSObject, IosH264HardwareBridge {
         cachedHeight = height
         cachedFps = max(fps, 5)
         cachedBitrate = max(bitrateBps, 500_000)
+        cachedUseMainProfile = useMainProfile
         return createSessionLocked()
     }
 
@@ -244,7 +246,12 @@ final class VideoToolboxBridge: NSObject, IosH264HardwareBridge {
         }
 
         let blocks = ((w + 15) / 16) * ((h + 15) / 16)
-        let profile = blocks <= 3600 ? kVTProfileLevel_H264_Baseline_3_1 : kVTProfileLevel_H264_Baseline_AutoLevel
+        let profile: CFString
+        if cachedUseMainProfile {
+            profile = blocks <= 3600 ? kVTProfileLevel_H264_Main_3_1 : kVTProfileLevel_H264_Main_AutoLevel
+        } else {
+            profile = blocks <= 3600 ? kVTProfileLevel_H264_Baseline_3_1 : kVTProfileLevel_H264_Baseline_AutoLevel
+        }
 
         VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: 0 as CFNumber)
@@ -254,8 +261,8 @@ final class VideoToolboxBridge: NSObject, IosH264HardwareBridge {
         let peakBytesPerSec = max(Int(cachedBitrate) * 5 / 32, 110_000)
         VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_DataRateLimits, value: [peakBytesPerSec, 1] as CFArray)
         VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: Int(cachedFps) as CFNumber)
-        VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: Int(cachedFps * 2) as CFNumber)
-        VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: 2.0 as CFNumber)
+        VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: Int(cachedFps * 4) as CFNumber)
+        VTSessionSetProperty(vtSession, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: 4.0 as CFNumber)
 
         let prepStatus = VTCompressionSessionPrepareToEncodeFrames(vtSession)
         if prepStatus != noErr {

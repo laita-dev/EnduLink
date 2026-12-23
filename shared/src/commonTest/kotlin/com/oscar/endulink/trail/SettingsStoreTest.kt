@@ -1,6 +1,10 @@
 package com.oscar.endulink.trail
 
+import com.oscar.endulink.bike.AndroidVideoEncoderMode
 import com.oscar.endulink.bike.BikeMapConfig
+import com.oscar.endulink.bike.TftHudLayoutConfig
+import com.oscar.endulink.bike.TftHudPreset
+import com.oscar.endulink.bike.TftHudSlot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -76,7 +80,7 @@ class SettingsStoreTest {
         val display = decoded.appDisplaySettings
 
         assertEquals(1.8f, display.hudFontScale)
-        assertEquals(1.0f, display.tftHudFontScale)
+        assertEquals(0.85f, display.tftHudFontScale)
         assertFalse(display.showWaypointLabelsOnMap)
         assertTrue(display.alwaysShowTelemetryBar)
         assertEquals(1.5f, display.trackStrokeScale)
@@ -113,6 +117,60 @@ class SettingsStoreTest {
         assertEquals(80, cfg.gpxOffTrackThresholdMeters)
         assertEquals(1.4f, cfg.trackStrokeScale)
         assertFalse(cfg.showTrackDirectionArrows)
+        assertEquals(AndroidVideoEncoderMode.AUTO, cfg.androidVideoEncoderMode)
+        assertFalse(cfg.preferSurfaceInAuto)
+        assertTrue(cfg.adaptiveIdleFps)
+        assertFalse(cfg.experimentalMainProfile)
+        assertTrue(cfg.tftHudLayout.matchesPreset(TftHudPreset.STANDARD))
+    }
+
+    @Test
+    fun testBikeMapConfigV061DefaultsAndRoundTripPersistence() {
+        // JSON heredado de v0.6.0 sin campos nuevos de v0.6.1
+        val v060Json = """
+            {
+              "lanTestingDefaultApplied": true,
+              "bikeMapConfig": {
+                "zoom": 15,
+                "orientation": "heading",
+                "bitrateKbps": 3000
+              }
+            }
+        """.trimIndent()
+        val decoded = SettingsStore.decodeSettings(v060Json)
+        assertEquals(AndroidVideoEncoderMode.AUTO, decoded.bikeMapConfig.androidVideoEncoderMode)
+        assertFalse(decoded.bikeMapConfig.preferSurfaceInAuto)
+        assertTrue(decoded.bikeMapConfig.adaptiveIdleFps)
+        assertFalse(decoded.bikeMapConfig.experimentalMainProfile)
+        assertTrue(decoded.bikeMapConfig.tftHudLayout.matchesPreset(TftHudPreset.STANDARD))
+
+        // JSON nuevo con opciones activas y esquinas personalizadas
+        val v061Json = """
+            {
+              "lanTestingDefaultApplied": true,
+              "bikeMapConfig": {
+                "androidVideoEncoderMode": "HARDWARE_SURFACE",
+                "preferSurfaceInAuto": true,
+                "adaptiveIdleFps": false,
+                "experimentalMainProfile": true,
+                "tftHudLayout": {
+                  "showAltitude": false,
+                  "speedSlot": "TOP_LEFT",
+                  "altitudeSlot": "TOP_RIGHT",
+                  "navSummarySlot": "BOTTOM_LEFT",
+                  "statusSlot": "BOTTOM_RIGHT",
+                  "turnCardPosition": "TOP"
+                }
+              }
+            }
+        """.trimIndent()
+        val decodedNew = SettingsStore.decodeSettings(v061Json)
+        assertEquals(AndroidVideoEncoderMode.HARDWARE_SURFACE, decodedNew.bikeMapConfig.androidVideoEncoderMode)
+        assertTrue(decodedNew.bikeMapConfig.preferSurfaceInAuto)
+        assertFalse(decodedNew.bikeMapConfig.adaptiveIdleFps)
+        assertTrue(decodedNew.bikeMapConfig.experimentalMainProfile)
+        assertFalse(decodedNew.bikeMapConfig.tftHudLayout.showAltitude)
+        assertEquals(TftHudSlot.TOP_LEFT, decodedNew.bikeMapConfig.tftHudLayout.speedSlot)
     }
 
     @Test

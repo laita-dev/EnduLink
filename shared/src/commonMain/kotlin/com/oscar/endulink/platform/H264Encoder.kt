@@ -1,5 +1,6 @@
 package com.oscar.endulink.platform
 
+import com.oscar.endulink.bike.AndroidVideoEncoderMode
 import com.oscar.endulink.bike.BikePicture
 import com.oscar.endulink.bike.PictureRequest
 import kotlinx.datetime.Clock
@@ -140,6 +141,12 @@ expect class PlatformH264Encoder(
     customBitrateKbps: () -> Int = { 0 },
     renderFrameRgba: (width: Int, height: Int) -> ByteArray?,
     renderFrameBgraInts: ((width: Int, height: Int) -> IntArray?)? = null,
+    renderFrameToNativeCanvas: ((nativeCanvas: Any, width: Int, height: Int) -> Boolean)? = null,
+    preferredEncoderMode: () -> AndroidVideoEncoderMode = { AndroidVideoEncoderMode.AUTO },
+    preferSurfaceInAuto: () -> Boolean = { false },
+    adaptiveIdleFpsEnabled: () -> Boolean = { true },
+    isMotionOrSceneActive: () -> Boolean = { true },
+    useExperimentalMainProfile: () -> Boolean = { false },
     onStats: ((EncoderStats) -> Unit)? = null,
     log: (String) -> Unit = {}
 ) : BikePicture {

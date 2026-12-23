@@ -506,6 +506,57 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
     ): IntArray? = null
 
     @Synchronized
+    actual fun renderToNativeCanvas(
+        nativeCanvas: Any,
+        width: Int,
+        height: Int,
+        config: BikeMapConfig,
+        rider: RiderTelemetry,
+        layer: MapLayer,
+        activeRoute: GPXRoute?,
+        roadRouteCoordinates: List<GeoCoord>?,
+        isNavigating: Boolean,
+        remainingKm: Double?,
+        nextInstruction: String?,
+        waypoints: List<GPXWaypoint>,
+        intermediateStops: List<GeoCoord>,
+        remainingMinutes: Int?,
+        routeTypeLabel: String?,
+        groupMembers: List<GroupMember>,
+        groupActiveCount: Int,
+        activeNotification: TftPhoneNotification?,
+        gpxOffTrackTarget: GeoCoord?,
+        gpxOffTrackMeters: Double?,
+        destinationPin: GeoCoord?
+    ): Boolean {
+        val canvas = nativeCanvas as? Canvas ?: return false
+        drawScene(
+            canvas = canvas,
+            width = width.toFloat(),
+            height = height.toFloat(),
+            config = config,
+            rider = rider,
+            layer = layer,
+            activeRoute = activeRoute,
+            roadRouteCoordinates = roadRouteCoordinates,
+            isNavigating = isNavigating,
+            remainingKm = remainingKm,
+            nextInstruction = nextInstruction,
+            waypoints = waypoints,
+            intermediateStops = intermediateStops,
+            remainingMinutes = remainingMinutes,
+            routeTypeLabel = routeTypeLabel,
+            groupMembers = groupMembers,
+            groupActiveCount = groupActiveCount,
+            activeNotification = activeNotification,
+            gpxOffTrackTarget = gpxOffTrackTarget,
+            gpxOffTrackMeters = gpxOffTrackMeters,
+            destinationPin = destinationPin
+        )
+        return true
+    }
+
+    @Synchronized
     actual fun renderPreview(
         width: Int,
         height: Int,
@@ -681,7 +732,7 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
         speedUnitPaint.color = accentInt
         riderArrowPaint.color = accentInt
         val scale = (w / 592f).coerceIn(0.45f, 1.5f)
-        val ts = config.tftHudFontScale.coerceIn(1.0f, 1.4f)
+        val ts = config.tftHudFontScale.coerceIn(0.85f, 1.4f)
         val strokeScale = config.trackStrokeScale.coerceIn(0.75f, 1.5f)
         val showArrows = config.showTrackDirectionArrows
         routePaint.strokeWidth = 10f * strokeScale
@@ -934,135 +985,197 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
         canvas.save()
         canvas.scale(hudScale, hudScale)
 
-        // Aplicar escala de texto HUD configurable al cuadro TFT
+        // Aplicar escala de texto HUD configurable al cuadro TFT (0.85x .. 1.4x)
+        val hudLayout = config.tftHudLayout.normalized()
         speedTextPaint.textSize = 42f * ts
         speedUnitPaint.textSize = 14f * ts
         textPrimaryPaint.textSize = 17f * ts
         textMutedPaint.textSize = 12f * ts
         batteryTextPaint.textSize = 15f * ts
-        val boxGrowth = 1f + (ts - 1f) * 0.55f
+        val boxGrowth = (1f + (ts - 1f) * 0.55f).coerceIn(0.85f, 1.30f)
 
-        // 6. HUD de Moto: Velocímetro (Esquina inferior izquierda)
+        // Medidas de cada tarjeta para resolver posiciones sin solapamientos vía TftHudLayoutSolver
         val spdStr = "${rider.speedKmh.toInt()}"
         val spdTextW = speedTextPaint.measureText(spdStr)
         val unitTextW = speedUnitPaint.measureText("km/h")
         val speedBoxH = 68f * boxGrowth
-        val speedBoxW = maxOf(136f * (1f + (ts - 1f) * 0.42f), 16f + spdTextW + 8f + unitTextW + 14f)
-        val speedBox = RectF(14f, vh - speedBoxH - 14f, 14f + speedBoxW, vh - 14f)
-        canvas.drawRoundRect(speedBox, 12f, 12f, hudCardPaint)
-        canvas.drawRoundRect(speedBox, 12f, 12f, hudBorderPaint)
+        val speedBoxW = maxOf(136f * (1f + (ts - 1f) * 0.42f).coerceIn(0.85f, 1.25f), 16f + spdTextW + 8f + unitTextW + 14f)
 
-        canvas.drawText(spdStr, speedBox.left + 14f, speedBox.bottom - 16f * boxGrowth, speedTextPaint)
-        canvas.drawText("km/h", speedBox.left + 14f + spdTextW + 7f, speedBox.bottom - 16f * boxGrowth, speedUnitPaint)
-
-        // 7. HUD de Moto: Altitud (Esquina inferior derecha, siempre visible aunque haya enlace o ruta)
         val altStr = "${rider.altitudeM.toInt()} m"
         val altBoxH = 58f * boxGrowth
         val altBoxW = maxOf(
-            146f * (1f + (ts - 1f) * 0.35f),
+            146f * (1f + (ts - 1f) * 0.35f).coerceIn(0.85f, 1.22f),
             24f + maxOf(textMutedPaint.measureText("ALTITUD"), textPrimaryPaint.measureText(altStr))
         )
-        val infoBox = RectF(vw - altBoxW - 14f, vh - altBoxH - 14f, vw - 14f, vh - 14f)
-        canvas.drawRoundRect(infoBox, 12f, 12f, hudCardPaint)
-        canvas.drawRoundRect(infoBox, 12f, 12f, hudBorderPaint)
-        canvas.drawText("ALTITUD", infoBox.left + 12f, infoBox.top + 19f * boxGrowth, textMutedPaint)
-        canvas.drawText(altStr, infoBox.left + 12f, infoBox.bottom - 12f * boxGrowth, textPrimaryPaint)
 
-        // 8. HUD de Moto: Batería y Hora del móvil en tiempo real (Esquina superior derecha)
         val battStatus = getFreshBatteryStatus()
         val pct = if (battStatus.percentage >= 0) battStatus.percentage.coerceIn(0, 100) else 100
         val isCharging = battStatus.isCharging
-
-        val topPillH = 38f * (1f + (ts - 1f) * 0.45f)
-        val topPillBottom = 12f + topPillH
+        val topPillH = 38f * (1f + (ts - 1f) * 0.45f).coerceIn(0.85f, 1.25f)
         val pctStr = "$pct%"
         val pctTextW = batteryTextPaint.measureText(pctStr)
         val battBoxWidth = maxOf(
-            (if (isCharging) 108f else 96f) * (1f + (ts - 1f) * 0.28f),
+            (if (isCharging) 108f else 96f) * (1f + (ts - 1f) * 0.28f).coerceIn(0.88f, 1.18f),
             (if (isCharging) 52f else 42f) + pctTextW + 10f
         )
-        val battBox = RectF(vw - battBoxWidth - 14f, 12f, vw - 14f, topPillBottom)
-        canvas.drawRoundRect(battBox, 10f, 10f, hudCardPaint)
-        canvas.drawRoundRect(battBox, 10f, 10f, hudBorderPaint)
-
-        // Hora actual justo a la izquierda de la batería
         val clockStr = currentTftClockHm()
         val clockTextW = batteryTextPaint.measureText(clockStr)
-        val clockBoxWidth = maxOf(66f * (1f + (ts - 1f) * 0.35f), clockTextW + 16f)
-        val clockBox = RectF(battBox.left - 8f - clockBoxWidth, 12f, battBox.left - 8f, topPillBottom)
-        canvas.drawRoundRect(clockBox, 10f, 10f, hudCardPaint)
-        canvas.drawRoundRect(clockBox, 10f, 10f, hudBorderPaint)
-        val pillBaselineY = clockBox.centerY() + (batteryTextPaint.textSize * 0.35f)
-        canvas.drawText(
-            clockStr,
-            clockBox.left + ((clockBoxWidth - clockTextW) * 0.5f).coerceAtLeast(6f),
-            pillBaselineY,
-            batteryTextPaint
-        )
+        val clockBoxWidth = maxOf(66f * (1f + (ts - 1f) * 0.35f).coerceIn(0.86f, 1.22f), clockTextW + 16f)
 
-        // Icono de contorno de batería: 22px ancho x 14px alto centrado verticalmente
-        val iconLeft = battBox.left + 10f
-        val iconTop = battBox.centerY() - 7f
-        val iconRight = iconLeft + 22f
-        val iconBottom = iconTop + 14f
-        val iconBody = RectF(iconLeft, iconTop, iconRight, iconBottom)
-        canvas.drawRoundRect(iconBody, 3f, 3f, batteryOutlinePaint)
-
-        // Terminal positivo de la batería
-        val tipRect = RectF(iconRight + 1f, iconTop + 4f, iconRight + 3.5f, iconBottom - 4f)
-        canvas.drawRoundRect(tipRect, 1f, 1f, batteryOutlinePaint)
-
-        // Nivel de llenado
-        val fillPadding = 2.5f
-        val maxFillWidth = (iconRight - iconLeft) - (fillPadding * 2)
-        val fillWidth = maxFillWidth * (pct / 100f)
-        if (fillWidth > 1f) {
-            val fillRect = RectF(
-                iconLeft + fillPadding,
-                iconTop + fillPadding,
-                iconLeft + fillPadding + fillWidth,
-                iconBottom - fillPadding
-            )
-            batteryFillPaint.color = when {
-                isCharging -> android.graphics.Color.rgb(0, 212, 255) // Cyan en carga
-                pct <= 15 -> android.graphics.Color.rgb(255, 69, 58)  // Rojo alarma (< 15%)
-                pct <= 30 -> android.graphics.Color.rgb(255, 159, 10) // Naranja advertencia (< 30%)
-                else -> android.graphics.Color.rgb(48, 209, 88)       // Verde
-            }
-            canvas.drawRoundRect(fillRect, 2f, 2f, batteryFillPaint)
-        }
-
-        // Rayo de carga o texto del porcentaje
-        val textX = if (isCharging) {
-            // Dibujar pequeño rayo vector ⚡
-            val bx = iconRight + 9f
-            val by = battBox.centerY()
-            boltPath.reset()
-            boltPath.moveTo(bx + 4f, by - 7f)
-            boltPath.lineTo(bx - 1f, by + 1f)
-            boltPath.lineTo(bx + 3f, by + 1f)
-            boltPath.lineTo(bx - 3f, by + 8f)
-            boltPath.lineTo(bx + 1f, by + 2f)
-            boltPath.lineTo(bx - 3f, by + 2f)
-            boltPath.close()
-            canvas.drawPath(boltPath, batteryBoltPaint)
-            iconRight + 20f
-        } else {
-            iconRight + 8f
-        }
-        canvas.drawText(pctStr, textX, pillBaselineY, batteryTextPaint)
-
-        // 9. HUD de Moto: Resumen de Enlace / Ruta / GPX (Esquina superior izquierda)
         val hasRoadTiming = remainingKm != null && remainingKm > 0.0 && remainingMinutes != null
         val hasGpxRemaining = !hasRoadTiming && remainingKm != null && (remainingKm > 0.0 || routeTypeLabel == "TRACK")
-        val gpxProgress = if (hasGpxRemaining && rideInfo.settings.progressFormat == RouteProgressFormat.PROGRESS_BAR) {
+        val showNavCard = hudLayout.showNavSummary && (hasRoadTiming || hasGpxRemaining)
+        val gpxProgress = if (showNavCard && hasGpxRemaining && rideInfo.settings.progressFormat == RouteProgressFormat.PROGRESS_BAR) {
             rideInfo.progress
         } else {
             null
         }
         val navBoxHeight = if (gpxProgress != null) 58f * boxGrowth else 44f * boxGrowth
-        val navBoxBottom = if (hasRoadTiming || hasGpxRemaining) 12f + navBoxHeight else 12f
-        if (hasRoadTiming || hasGpxRemaining) {
+        val navDesiredW = if (!showNavCard) {
+            0f
+        } else if (gpxProgress != null) {
+            val doneStr = "${(gpxProgress.traveledKm * 10.0).roundToInt() / 10.0}"
+            val totStr = "${(gpxProgress.totalKm * 10.0).roundToInt() / 10.0}"
+            val remStr = "${(gpxProgress.remainingKm * 10.0).roundToInt() / 10.0}"
+            rideTitlePaint.textSize = 12.5f * ts
+            rideValuePaint.textSize = 16.5f * ts
+            maxOf(
+                198f,
+                maxOf(
+                    rideTitlePaint.measureText("GPX ${gpxProgress.percent}% · $doneStr/$totStr km"),
+                    rideValuePaint.measureText("RESTAN $remStr km")
+                ) + 24f
+            )
+        } else if (hasRoadTiming && remainingKm != null && remainingMinutes != null) {
+            val kind = routeTypeLabel ?: "RUTA"
+            val etaStr = formatTftEtaHm(remainingMinutes)
+            val kmStr = "${(remainingKm * 10.0).roundToInt() / 10.0} km"
+            val durStr = formatTftDuration(remainingMinutes)
+            maxOf(
+                244f,
+                maxOf(speedUnitPaint.measureText("$kind · Llegada $etaStr"), textPrimaryPaint.measureText("$kmStr · $durStr")) + 24f
+            )
+        } else {
+            val remStr = "${((remainingKm ?: 0.0) * 10.0).roundToInt() / 10.0} km"
+            maxOf(
+                156f,
+                maxOf(speedUnitPaint.measureText("GPX · RESTAN"), textPrimaryPaint.measureText(remStr)) + 24f
+            )
+        }
+
+        val showGrpBadge = groupActiveCount > 0 && config.showGroupHudBadgeOnTft
+        val solved = TftHudLayoutSolver.solve(
+            vw = vw,
+            vh = vh,
+            rawLayout = hudLayout,
+            speedVisible = hudLayout.showSpeed,
+            speedW = speedBoxW,
+            speedH = speedBoxH,
+            altitudeVisible = hudLayout.showAltitude,
+            altitudeW = altBoxW,
+            altitudeH = altBoxH,
+            clockVisible = hudLayout.showClock,
+            clockW = clockBoxWidth,
+            batteryVisible = hudLayout.showBattery,
+            batteryW = battBoxWidth,
+            statusH = topPillH,
+            navVisible = showNavCard,
+            navDesiredW = navDesiredW,
+            navH = navBoxHeight,
+            groupBadgeVisible = showGrpBadge
+        )
+
+        // 6. HUD de Moto: Velocímetro (esquina configurable)
+        solved.speedRect?.let { sr ->
+            val speedBox = RectF(sr.left, sr.top, sr.right, sr.bottom)
+            canvas.drawRoundRect(speedBox, 12f, 12f, hudCardPaint)
+            canvas.drawRoundRect(speedBox, 12f, 12f, hudBorderPaint)
+            canvas.drawText(spdStr, speedBox.left + 14f, speedBox.bottom - 16f * boxGrowth, speedTextPaint)
+            canvas.drawText("km/h", speedBox.left + 14f + spdTextW + 7f, speedBox.bottom - 16f * boxGrowth, speedUnitPaint)
+        }
+
+        // 7. HUD de Moto: Altitud (esquina configurable)
+        solved.altitudeRect?.let { ar ->
+            val infoBox = RectF(ar.left, ar.top, ar.right, ar.bottom)
+            canvas.drawRoundRect(infoBox, 12f, 12f, hudCardPaint)
+            canvas.drawRoundRect(infoBox, 12f, 12f, hudBorderPaint)
+            canvas.drawText("ALTITUD", infoBox.left + 12f, infoBox.top + 19f * boxGrowth, textMutedPaint)
+            canvas.drawText(altStr, infoBox.left + 12f, infoBox.bottom - 12f * boxGrowth, textPrimaryPaint)
+        }
+
+        // 8. HUD de Moto: Hora y Batería del móvil en tiempo real (esquina configurable)
+        solved.clockRect?.let { cr ->
+            val clockBox = RectF(cr.left, cr.top, cr.right, cr.bottom)
+            canvas.drawRoundRect(clockBox, 10f, 10f, hudCardPaint)
+            canvas.drawRoundRect(clockBox, 10f, 10f, hudBorderPaint)
+            val pillBaselineY = clockBox.centerY() + (batteryTextPaint.textSize * 0.35f)
+            canvas.drawText(
+                clockStr,
+                clockBox.left + ((cr.width - clockTextW) * 0.5f).coerceAtLeast(6f),
+                pillBaselineY,
+                batteryTextPaint
+            )
+        }
+
+        solved.batteryRect?.let { br ->
+            val battBox = RectF(br.left, br.top, br.right, br.bottom)
+            canvas.drawRoundRect(battBox, 10f, 10f, hudCardPaint)
+            canvas.drawRoundRect(battBox, 10f, 10f, hudBorderPaint)
+            val pillBaselineY = battBox.centerY() + (batteryTextPaint.textSize * 0.35f)
+
+            val iconLeft = battBox.left + 10f
+            val iconTop = battBox.centerY() - 7f
+            val iconRight = iconLeft + 22f
+            val iconBottom = iconTop + 14f
+            val iconBody = RectF(iconLeft, iconTop, iconRight, iconBottom)
+            canvas.drawRoundRect(iconBody, 3f, 3f, batteryOutlinePaint)
+
+            val tipRect = RectF(iconRight + 1f, iconTop + 4f, iconRight + 3.5f, iconBottom - 4f)
+            canvas.drawRoundRect(tipRect, 1f, 1f, batteryOutlinePaint)
+
+            val fillPadding = 2.5f
+            val maxFillWidth = (iconRight - iconLeft) - (fillPadding * 2)
+            val fillWidth = maxFillWidth * (pct / 100f)
+            if (fillWidth > 1f) {
+                val fillRect = RectF(
+                    iconLeft + fillPadding,
+                    iconTop + fillPadding,
+                    iconLeft + fillPadding + fillWidth,
+                    iconBottom - fillPadding
+                )
+                batteryFillPaint.color = when {
+                    isCharging -> android.graphics.Color.rgb(0, 212, 255)
+                    pct <= 15 -> android.graphics.Color.rgb(255, 69, 58)
+                    pct <= 30 -> android.graphics.Color.rgb(255, 159, 10)
+                    else -> android.graphics.Color.rgb(48, 209, 88)
+                }
+                canvas.drawRoundRect(fillRect, 2f, 2f, batteryFillPaint)
+            }
+
+            val textX = if (isCharging) {
+                val bx = iconRight + 9f
+                val by = battBox.centerY()
+                boltPath.reset()
+                boltPath.moveTo(bx + 4f, by - 7f)
+                boltPath.lineTo(bx - 1f, by + 1f)
+                boltPath.lineTo(bx + 3f, by + 1f)
+                boltPath.lineTo(bx - 3f, by + 8f)
+                boltPath.lineTo(bx + 1f, by + 2f)
+                boltPath.lineTo(bx - 3f, by + 2f)
+                boltPath.close()
+                canvas.drawPath(boltPath, batteryBoltPaint)
+                iconRight + 20f
+            } else {
+                iconRight + 8f
+            }
+            canvas.drawText(pctStr, textX, pillBaselineY, batteryTextPaint)
+        }
+
+        // 9. HUD de Moto: Resumen de Enlace / Ruta / GPX (esquina configurable)
+        solved.navSummaryRect?.let { nr ->
+            val navBox = RectF(nr.left, nr.top, nr.right, nr.bottom)
+            canvas.drawRoundRect(navBox, 10f, 10f, hudCardPaint)
+            canvas.drawRoundRect(navBox, 10f, 10f, hudBorderPaint)
             if (gpxProgress != null) {
                 val doneStr = "${(gpxProgress.traveledKm * 10.0).roundToInt() / 10.0}"
                 val totStr = "${(gpxProgress.totalKm * 10.0).roundToInt() / 10.0}"
@@ -1073,16 +1186,7 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
 
                 rideTitlePaint.textSize = 12.5f * ts
                 rideValuePaint.textSize = 16.5f * ts
-                val maxAvailW = (clockBox.left - 10f - 14f).coerceAtLeast(120f)
-                val topLine = if (rideTitlePaint.measureText(fullTop) + 24f <= maxAvailW) fullTop else shortTop
-                val neededNavW = maxOf(
-                    198f,
-                    maxOf(rideTitlePaint.measureText(topLine), rideValuePaint.measureText(mainNavLine)) + 24f
-                )
-                val navRight = minOf(clockBox.left - 10f, 14f + neededNavW)
-                val navBox = RectF(14f, 12f, navRight, navBoxBottom)
-                canvas.drawRoundRect(navBox, 10f, 10f, hudCardPaint)
-                canvas.drawRoundRect(navBox, 10f, 10f, hudBorderPaint)
+                val topLine = if (rideTitlePaint.measureText(fullTop) + 24f <= nr.width) fullTop else shortTop
 
                 val progColor = if (gpxProgress.percent >= 90) {
                     android.graphics.Color.rgb(48, 209, 88)
@@ -1120,25 +1224,18 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
                     val remStr = "${((remainingKm ?: 0.0) * 10.0).roundToInt() / 10.0} km"
                     "GPX · RESTAN" to remStr
                 }
-                val neededNavW = maxOf(
-                    if (hasRoadTiming) 244f else 156f,
-                    maxOf(speedUnitPaint.measureText(topNavLine), textPrimaryPaint.measureText(mainNavLine)) + 24f
-                )
-                val navRight = minOf(clockBox.left - 10f, 14f + neededNavW)
-                val navBox = RectF(14f, 12f, navRight, navBoxBottom)
-                canvas.drawRoundRect(navBox, 10f, 10f, hudCardPaint)
-                canvas.drawRoundRect(navBox, 10f, 10f, hudBorderPaint)
-
-                canvas.drawText(topNavLine, navBox.left + 12f, navBox.top + 17f * boxGrowth, speedUnitPaint)
-                canvas.drawText(mainNavLine, navBox.left + 12f, navBox.bottom - 10f * boxGrowth, textPrimaryPaint)
+                val innerMax = (nr.width - 20f).coerceAtLeast(60f)
+                val safeTop = TftNotificationTextLayout.truncateToWidth(topNavLine, innerMax) { speedUnitPaint.measureText(it) }
+                val safeMain = TftNotificationTextLayout.truncateToWidth(mainNavLine, innerMax) { textPrimaryPaint.measureText(it) }
+                canvas.drawText(safeTop, navBox.left + 12f, navBox.top + 17f * boxGrowth, speedUnitPaint)
+                canvas.drawText(safeMain, navBox.left + 12f, navBox.bottom - 10f * boxGrowth, textPrimaryPaint)
             }
         }
 
-        // 9b. Contador discreto de grupo en HUD (debajo de hora/batería)
-        val grpTop = topPillBottom + 6f
-        val showGrpBadge = groupActiveCount > 0 && config.showGroupHudBadgeOnTft
-        val grpBox = RectF(vw - 86f - 14f, grpTop, vw - 14f, grpTop + 26f)
-        if (showGrpBadge) {
+        // 9b. Contador discreto de grupo en HUD (debajo del bloque superior derecho)
+        val grpBox = solved.groupBadgeRect?.let { RectF(it.left, it.top, it.right, it.bottom) }
+            ?: RectF(vw - 86f - 14f, solved.topRightBottom + 6f, vw - 14f, solved.topRightBottom + 32f)
+        if (showGrpBadge && solved.groupBadgeRect != null) {
             canvas.drawRoundRect(grpBox, 8f, 8f, hudCardPaint)
             canvas.drawRoundRect(grpBox, 8f, 8f, hudBorderPaint)
             val hasAnyAlert = groupMembers.any { it.status.isAlert }
@@ -1151,6 +1248,9 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
             groupTextPaint.textSize = 12f
             canvas.drawText("GRP $groupActiveCount", grpBox.left + 21f, grpBox.bottom - 8f, groupTextPaint)
         }
+
+        val topPillBottom = solved.topRightBottom
+        val navBoxBottom = solved.topLeftBottom
 
         // 9c. Banner de alerta/mensaje del grupo en 2 fases:
         // - Fase 1 (primeros 5 s): grande y destacado arriba
@@ -1378,22 +1478,21 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
             }
         }
 
-        // 9e. Advertencia configurable de salida del track GPX activo o tarjeta de próximo giro (franja inferior central)
+        // 9e. Advertencia configurable de salida del track GPX activo o tarjeta de próximo giro (posición configurable)
         val gpxWarnThreshold = config.gpxOffTrackThresholdMeters.toDouble().coerceIn(20.0, 200.0)
         val showOffGpxBanner = config.showGpxOffTrackWarning &&
             gpxOffTrackMeters != null &&
             gpxOffTrackMeters >= gpxWarnThreshold
-        val activeTurnCue = if (!showOffGpxBanner && isNavigating && rideInfo.settings.showNextTurnCue) {
+        val activeTurnCue = if (!showOffGpxBanner && hudLayout.showNextTurn && isNavigating && rideInfo.settings.showNextTurnCue) {
             rideInfo.nextTurn
         } else {
             null
         }
-        val bottomCenterLeft = speedBox.right + 10f
-        val bottomCenterRight = infoBox.left - 10f
         if (showOffGpxBanner && gpxOffTrackMeters != null) {
-            if (bottomCenterRight > bottomCenterLeft + 110f) {
-                val warnH = 50f * boxGrowth
-                groupRect.set(bottomCenterLeft, vh - warnH - 14f, bottomCenterRight, vh - 14f)
+            val warnH = 50f * boxGrowth
+            val warnRect = solved.resolveCenterCardRect(cardHeight = warnH, minInlineWidth = 110f)
+            if (warnRect != null) {
+                groupRect.set(warnRect.left, warnRect.top, warnRect.right, warnRect.bottom)
                 canvas.drawRoundRect(groupRect, 10f, 10f, gpxReturnWarnBgPaint)
                 canvas.drawRoundRect(groupRect, 10f, 10f, gpxReturnWarnStrokePaint)
 
@@ -1413,38 +1512,41 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
                 gpxReturnWarnTextPaint.textSize = 13.5f * ts.coerceAtMost(1.25f)
                 canvas.drawText("A $distLabel$dirLabel", warnCenterX, groupRect.bottom - 10f * boxGrowth, gpxReturnWarnTextPaint)
             }
-        } else if (activeTurnCue != null && bottomCenterRight > bottomCenterLeft + 135f) {
+        } else if (activeTurnCue != null) {
             val turnH = 50f * boxGrowth
-            groupRect.set(bottomCenterLeft, vh - turnH - 14f, bottomCenterRight, vh - 14f)
-            canvas.drawRoundRect(groupRect, 10f, 10f, hudCardPaint)
-            canvas.drawRoundRect(groupRect, 10f, 10f, hudBorderPaint)
+            val turnRect = solved.resolveCenterCardRect(cardHeight = turnH, minInlineWidth = 135f)
+            if (turnRect != null) {
+                groupRect.set(turnRect.left, turnRect.top, turnRect.right, turnRect.bottom)
+                canvas.drawRoundRect(groupRect, 10f, 10f, hudCardPaint)
+                canvas.drawRoundRect(groupRect, 10f, 10f, hudBorderPaint)
 
-            val accentColorInt = speedUnitPaint.color
-            drawTftTurnIcon(
-                canvas = canvas,
-                direction = activeTurnCue.direction,
-                cx = bottomCenterLeft + 22f,
-                cy = groupRect.centerY(),
-                radius = 10f * boxGrowth.coerceAtMost(1.15f),
-                color = accentColorInt,
-                strokeW = 2.4f
-            )
+                val accentColorInt = speedUnitPaint.color
+                drawTftTurnIcon(
+                    canvas = canvas,
+                    direction = activeTurnCue.direction,
+                    cx = turnRect.left + 22f,
+                    cy = groupRect.centerY(),
+                    radius = 10f * boxGrowth.coerceAtMost(1.15f),
+                    color = accentColorInt,
+                    strokeW = 2.4f
+                )
 
-            val turnTs = ts.coerceAtMost(1.22f)
-            val distText = activeTurnCue.formatDistanceLabel(uppercase = true)
-            val textX = bottomCenterLeft + 42f
-            val maxTextW = (bottomCenterRight - 10f - textX).coerceAtLeast(60f)
-            rideTitlePaint.textSize = 11.5f * turnTs
-            rideTitlePaint.color = accentColorInt
-            canvas.drawText(distText, textX, groupRect.top + 19f * boxGrowth, rideTitlePaint)
+                val turnTs = ts.coerceAtMost(1.22f)
+                val distText = activeTurnCue.formatDistanceLabel(uppercase = true)
+                val textX = turnRect.left + 42f
+                val maxTextW = (turnRect.right - 10f - textX).coerceAtLeast(60f)
+                rideTitlePaint.textSize = 11.5f * turnTs
+                rideTitlePaint.color = accentColorInt
+                canvas.drawText(distText, textX, groupRect.top + 19f * boxGrowth, rideTitlePaint)
 
-            rideValuePaint.textSize = 11.5f * turnTs
-            rideValuePaint.color = android.graphics.Color.WHITE
-            val labelText = TftNotificationTextLayout.truncateToWidth(
-                text = compactTftTurnInstruction(activeTurnCue.instruction),
-                maxWidth = maxTextW
-            ) { rideValuePaint.measureText(it) }
-            canvas.drawText(labelText, textX, groupRect.bottom - 10f * boxGrowth, rideValuePaint)
+                rideValuePaint.textSize = 11.5f * turnTs
+                rideValuePaint.color = android.graphics.Color.WHITE
+                val labelText = TftNotificationTextLayout.truncateToWidth(
+                    text = compactTftTurnInstruction(activeTurnCue.instruction),
+                    maxWidth = maxTextW
+                ) { rideValuePaint.measureText(it) }
+                canvas.drawText(labelText, textX, groupRect.bottom - 10f * boxGrowth, rideValuePaint)
+            }
         }
 
         canvas.restore()

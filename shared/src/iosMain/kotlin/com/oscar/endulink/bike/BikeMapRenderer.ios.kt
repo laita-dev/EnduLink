@@ -202,6 +202,30 @@ actual class BikeMapRenderer actual constructor(private val tileStore: TileStore
         )
     }
 
+    actual fun renderToNativeCanvas(
+        nativeCanvas: Any,
+        width: Int,
+        height: Int,
+        config: BikeMapConfig,
+        rider: RiderTelemetry,
+        layer: MapLayer,
+        activeRoute: GPXRoute?,
+        roadRouteCoordinates: List<GeoCoord>?,
+        isNavigating: Boolean,
+        remainingKm: Double?,
+        nextInstruction: String?,
+        waypoints: List<GPXWaypoint>,
+        intermediateStops: List<GeoCoord>,
+        remainingMinutes: Int?,
+        routeTypeLabel: String?,
+        groupMembers: List<GroupMember>,
+        groupActiveCount: Int,
+        activeNotification: TftPhoneNotification?,
+        gpxOffTrackTarget: GeoCoord?,
+        gpxOffTrackMeters: Double?,
+        destinationPin: GeoCoord?
+    ): Boolean = false
+
     actual fun renderPreview(
         width: Int,
         height: Int,
