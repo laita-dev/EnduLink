@@ -25,8 +25,10 @@ import argparse
 import json
 import os
 import select
+import shutil
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -598,7 +600,73 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sn", default="8DVLX36WDMMNHVP3TWGR2", help="Número de serie del QR")
     parser.add_argument("--qr-out", default="Tools/qr_moto_prueba.png", help="Ruta PNG donde guardar el QR")
     parser.add_argument("--no-gui", action="store_true", help="No abrir ventana Tkinter (solo consola y PNG)")
+    parser.add_argument("--width", type=int, default=592, help="Ancho TFT solicitado (por defecto Rieju 307: 592)")
+    parser.add_argument("--height", type=int, default=816, help="Alto TFT solicitado (por defecto Rieju 307: 816)")
+    parser.add_argument("--bitrate", type=int, default=4_194_304, help="Bitrate máximo reportado por la TFT en bps")
+    parser.add_argument("--snapshot", default="", help="Si hay ffmpeg, extrae un PNG de verificación del vídeo H.264")
     return parser.parse_args()
+
+
+def analyze_h264_stream(path: str) -> dict:
+    """Analiza unidades NAL Annex-B (SPS, PPS, IDR, P) sin dependencias externas."""
+    stats = {"sps": 0, "pps": 0, "idr": 0, "non_idr": 0, "bytes": 0}
+    if not os.path.exists(path):
+        return stats
+    data = open(path, "rb").read()
+    stats["bytes"] = len(data)
+    i = 0
+    n = len(data)
+    while i + 4 < n:
+        if data[i] == 0 and data[i + 1] == 0:
+            if data[i + 2] == 1:
+                nal_idx = i + 3
+            elif data[i + 2] == 0 and data[i + 3] == 1:
+                nal_idx = i + 4
+            else:
+                i += 1
+                continue
+            if nal_idx < n:
+                nal_type = data[nal_idx] & 0x1F
+                if nal_type == 7:
+                    stats["sps"] += 1
+                elif nal_type == 8:
+                    stats["pps"] += 1
+                elif nal_type == 5:
+                    stats["idr"] += 1
+                elif nal_type == 1:
+                    stats["non_idr"] += 1
+                i = nal_idx + 1
+                continue
+        i += 1
+    return stats
+
+
+def verify_captured_stream(out_path: str, total_frames: int, snapshot_path: str) -> None:
+    nal = analyze_h264_stream(out_path)
+    print("\n================ VERIFICACIÓN DEL STREAM H.264 ================")
+    print(f"Archivo  : {os.path.abspath(out_path)} ({nal['bytes'] // 1024} KB)")
+    print(f"Frames   : {total_frames} | SPS={nal['sps']} PPS={nal['pps']} IDR={nal['idr']} P-frames={nal['non_idr']}")
+    if total_frames == 0 or nal["idr"] == 0:
+        print("[ERROR] No se recibieron fotogramas clave H.264 válidos (revisa «Registro» en la app).")
+        print("===============================================================\n")
+        return
+
+    ffmpeg = shutil.which("ffmpeg")
+    if snapshot_path:
+        if not ffmpeg:
+            print("[AVISO] ffmpeg no está en PATH; omite extracción de captura PNG.")
+        else:
+            cmd = [
+                ffmpeg, "-y", "-loglevel", "error",
+                "-f", "h264", "-i", out_path,
+                "-frames:v", "1", snapshot_path,
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            if res.returncode == 0 and os.path.exists(snapshot_path):
+                print(f"[OK] Captura decodificada guardada en: {os.path.abspath(snapshot_path)}")
+            else:
+                print(f"[ERROR] ffmpeg no pudo decodificar el stream H.264: {res.stderr.strip()}")
+    print("===============================================================\n")
 
 
 def main() -> None:
@@ -676,11 +744,11 @@ def main() -> None:
                 break
 
     ctrl = connect_port(phone_ip, 10921)
-    # Petición idéntica a la Rieju 307: 592x816, fps=0 (bajo demanda), codec=2 (H.264), 4 Mbps
-    cfg_payload = struct.pack("<hhiiihhi8x", 592, 816, 0, 2, 2, 0, 0, 4_194_304) + signed_huid.encode("utf-8")
+    # Petición configurable (por defecto idéntica a la Rieju 307: 592x816, fps=0 bajo demanda, codec=2 H.264, 4 Mbps)
+    cfg_payload = struct.pack("<hhiiihhi8x", args.width, args.height, 0, 2, 2, 0, 0, args.bitrate) + signed_huid.encode("utf-8")
     rv_write(ctrl, 0x0010, cfg_payload)
     cmd, body = rv_read(ctrl)
-    print(f"  7. Configuración vídeo ({hex(cmd)}): {struct.unpack('<ihh', body[:8])}")
+    print(f"  7. Configuración vídeo ({hex(cmd)} · solicitado {args.width}x{args.height}): {struct.unpack('<ihh', body[:8])}")
 
     rv_write(ctrl, 0x0040)
     rv_read(ctrl)
@@ -744,6 +812,9 @@ def main() -> None:
 
     duracion_real = int(time.time() - t0)
     print(f"\nTerminado tras {duracion_real}s: {total_frames} fotogramas H.264 ({total_bytes // 1024} KB) guardados en {out_path} (sondeos vacíos: {empty_polls}).")
+    verify_captured_stream(out_path, total_frames, args.snapshot)
+    if total_frames == 0:
+        sys.exit(3)
 
 
 if __name__ == "__main__":
